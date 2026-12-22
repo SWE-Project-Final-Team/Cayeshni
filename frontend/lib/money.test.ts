@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { SettlementDto, TransactionDetailDto, TransactionDto } from "@/lib/api/types";
-import { CURRENCY_OPTIONS, currencyApiName, currencyValueFromApi } from "./currency";
-import { computeMemberNetBalances, simplifyToTransferEdges } from "./group-net-balances";
+import type { GroupBalancesDto } from "@/lib/api/types";
+import { createRequestIds } from "./api/request-id";
+import { CURRENCY_OPTIONS, currencyApiName, currencyCode, currencyValueFromApi } from "./currency";
 import { equalParts, toCents } from "./money-split";
-import { buildAllocationsFifo, maxSettleableTowardPayee } from "./settlements/build-allocations";
+import { paymentChoices } from "./settlements/payment-choices";
 
 const sumCents = (amounts: number[]) => amounts.reduce((sum, n) => sum + toCents(n), 0);
 
@@ -13,36 +13,6 @@ function numbers(seed: number) {
   return (max: number) => {
     state = (state * 48271) % 2147483647;
     return state % max;
-  };
-}
-
-function expense(paidBy: string, shares: Record<string, number>): TransactionDto {
-  const amounts = Object.values(shares);
-  return {
-    id: "t",
-    groupId: "g",
-    paidByUserId: paidBy,
-    paidByDisplayName: paidBy,
-    totalAmount: sumCents(amounts) / 100,
-    currency: 3,
-    category: 0,
-    description: null,
-    createdAt: "2026-01-01T00:00:00Z",
-    members: Object.entries(shares).map(([userId, amountOwed]) => ({ userId, amountOwed })),
-  };
-}
-
-function detail(id: string, createdAt: string, remainingOwed: number): TransactionDetailDto {
-  return {
-    id,
-    groupId: "g",
-    paidByUserId: "ali",
-    totalAmount: 100,
-    currency: 3,
-    category: 0,
-    description: null,
-    createdAt,
-    members: [{ userId: "bob", totalOwed: 100, settledAmount: 100 - remainingOwed, remainingOwed }],
   };
 }
 
@@ -64,57 +34,55 @@ describe("equal split", () => {
   });
 });
 
-describe("balances", () => {
-  it("follow paid − own share + sent − received", () => {
-    const paid = { payerUserId: "bob", payeeUserId: "ali", amount: 10 } as SettlementDto;
-    const net = computeMemberNetBalances(
-      ["ali", "bob", "cat"],
-      [expense("ali", { ali: 30, bob: 30, cat: 30 })],
-      [paid]
-    );
-    expect(Object.fromEntries(net)).toEqual({ ali: 50, bob: -20, cat: -30 });
+describe("who can pay whom", () => {
+  const people = { ali: 70.1, bob: -100.1, cat: 30, dan: 0 };
+  const balances: GroupBalancesDto = {
+    groupId: "g",
+    currency: "EGP",
+    members: Object.entries(people).map(([userId, balance]) => ({
+      userId,
+      balance,
+      paid: 0,
+      share: 0,
+      sent: 0,
+      received: 0,
+    })),
+    suggestedPayments: [{ payerUserId: "bob", payeeUserId: "cat", amount: 30 }],
+  };
+
+  it("offers everyone who is owed to someone who owes, suggested people first", () => {
+    expect(paymentChoices(balances, "bob")).toEqual({
+      iPay: true,
+      choices: [
+        { userId: "cat", max: 30, suggested: true },
+        { userId: "ali", max: 70.1, suggested: false },
+      ],
+    });
   });
 
-  it("are cleared exactly by the suggested payments", () => {
-    const next = numbers(7);
-    const people = ["a", "b", "c", "d", "e"];
-    for (let round = 0; round < 200; round++) {
-      const expenses = Array.from({ length: 1 + next(8) }, () => {
-        const parts = equalParts((1 + next(500_000)) / 100, people.length);
-        return expense(people[next(5)], Object.fromEntries(people.map((p, i) => [p, parts[i]])));
-      });
-      const net = computeMemberNetBalances(people, expenses, []);
-      expect(sumCents([...net.values()])).toBe(0);
+  it("lets someone who is owed record what they received", () => {
+    expect(paymentChoices(balances, "ali")).toEqual({
+      iPay: false,
+      choices: [{ userId: "bob", max: 70.1, suggested: false }],
+    });
+  });
 
-      const left = new Map([...net].map(([id, amount]) => [id, toCents(amount)]));
-      const payments = simplifyToTransferEdges(net);
-      for (const { from, to, amount } of payments) {
-        expect(amount).toBeGreaterThan(0);
-        left.set(from, left.get(from)! + toCents(amount));
-        left.set(to, left.get(to)! - toCents(amount));
-      }
-      expect([...left.values()].every((cents) => cents === 0)).toBe(true);
-      expect(payments.length).toBeLessThan(people.length);
-    }
+  it("offers nobody to a settled person or a stranger", () => {
+    expect(paymentChoices(balances, "dan").choices).toEqual([]);
+    expect(paymentChoices(balances, "someone else").choices).toEqual([]);
   });
 });
 
-describe("recording a payment", () => {
-  const newer = detail("newer", "2026-02-01T00:00:00Z", 20);
-  const older = detail("older", "2026-01-01T00:00:00Z", 10.1);
+describe("sending the same request again", () => {
+  it("keeps the id until the details change or it succeeds", () => {
+    let count = 0;
+    const ids = createRequestIds(() => `id-${++count}`);
 
-  it("covers the oldest expense first", () => {
-    expect(buildAllocationsFifo([newer, older], "bob", 15.15)).toEqual([
-      { transactionId: "older", debtorUserId: "bob", allocatedAmount: 10.1 },
-      { transactionId: "newer", debtorUserId: "bob", allocatedAmount: 5.05 },
-    ]);
-  });
-
-  it("never covers more than what is owed", () => {
-    const parts = buildAllocationsFifo([newer, older], "bob", 500);
-    expect(sumCents(parts.map((p) => p.allocatedAmount))).toBe(3010);
-    expect(maxSettleableTowardPayee([newer, older], "bob")).toBe(30.1);
-    expect(buildAllocationsFifo([newer], "someone else", 5)).toEqual([]);
+    expect(ids.for({ amount: 10 })).toBe("id-1");
+    expect(ids.for({ amount: 10 })).toBe("id-1");
+    expect(ids.for({ amount: 11 })).toBe("id-2");
+    ids.done();
+    expect(ids.for({ amount: 11 })).toBe("id-3");
   });
 });
 
@@ -124,5 +92,10 @@ describe("currency", () => {
       expect(currencyValueFromApi(currencyApiName(value))).toBe(value);
     }
     expect(currencyApiName(3)).toBe("EGP");
+  });
+
+  it("accepts the names that the API sends", () => {
+    expect(currencyApiName("EGP")).toBe("EGP");
+    expect(currencyCode("EGP")).toBe("EGP");
   });
 });

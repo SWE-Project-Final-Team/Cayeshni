@@ -47,25 +47,8 @@ public class TransactionRepository : ITransactionRepository
     public async Task<Transaction?> GetTransactionWithIncludesAsync(Guid transactionId)
     {
         return await _db.Transactions
-            .AsSplitQuery()
             .Include(t => t.TransactionMembers)
-            .Include(t => t.Allocations)
             .FirstOrDefaultAsync(t => t.Id == transactionId);
-    }
-
-    public async Task<bool> TransactionHasSettlementsAsync(Guid transactionId)
-    {
-        return await _db.SettlementAllocations.AnyAsync(sa => sa.TransactionId == transactionId);
-    }
-
-    public async Task<List<TransactionMember>> GetTransactionMembersByTransactionIdsAsync(IEnumerable<Guid> transactionIds)
-    {
-        return await _db.TransactionMembers
-            .AsSplitQuery()
-            .Include(tm => tm.Transaction)
-            .Where(tm => transactionIds.Contains(tm.TransactionId))
-            .Include(tm => tm.Allocations)
-            .ToListAsync();
     }
 
     public Task RemoveTransactionAsync(Transaction transaction)

@@ -23,14 +23,6 @@ public class DashboardRepository : IDashboardRepository
             .ToListAsync();
     }
 
-    public async Task<List<GroupMember>> GetMembersByGroupIdsAsync(IEnumerable<Guid> groupIds)
-    {
-        return await _db.GroupMembers
-            .AsNoTracking()
-            .Where(m => groupIds.Contains(m.GroupId))
-            .ToListAsync();
-    }
-
     public async Task<List<Transaction>> GetTransactionsByGroupIdsAsync(IEnumerable<Guid> groupIds)
     {
         return await _db.Transactions

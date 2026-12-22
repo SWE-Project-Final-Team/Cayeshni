@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Cayeshni.Domain.Entities;
 using Cayeshni.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,19 +20,26 @@ public class MoneyApiTests
 
     private sealed record Trip(Person Ali, Person Bob, Person Cat, Guid Group, Guid Expense)
     {
-        public object Payment(Person from, Person to, decimal amount, params (Guid Debtor, decimal Amount)[] parts) => new
-        {
-            groupId = Group,
-            payerUserId = from.Id,
-            payeeUserId = to.Id,
-            amount,
-            currency = "EGP",
-            allocations = parts.Select(p => new { transactionId = Expense, debtorUserId = p.Debtor, allocatedAmount = p.Amount })
-        };
+        public object Payment(Person from, Person to, decimal amount, Guid? id = null) =>
+            MoneyApiTests.Payment(Group, from.Id, to.Id, amount, id);
     }
 
-    private static object Expense(Guid group, decimal total, params (Guid Person, decimal Amount)[] shares) => new
+    private static object Payment(Guid group, Guid from, Guid to, decimal amount, Guid? id = null) => new
     {
+        id,
+        groupId = group,
+        payerUserId = from,
+        payeeUserId = to,
+        amount,
+        currency = "EGP"
+    };
+
+    private static object Expense(Guid group, decimal total, params (Guid Person, decimal Amount)[] shares) =>
+        ExpenseWithId(null, group, total, shares);
+
+    private static object ExpenseWithId(Guid? id, Guid group, decimal total, params (Guid Person, decimal Amount)[] shares) => new
+    {
+        id,
         groupId = group,
         totalAmount = total,
         currency = "EGP",
@@ -42,17 +50,56 @@ public class MoneyApiTests
     /// <summary>Ali paid 90 for Ali, Bob and Cat.</summary>
     private async Task<Trip> NewTripAsync()
     {
-        var (ali, bob, cat) = (await _api.NewPersonAsync(), await _api.NewPersonAsync(), await _api.NewPersonAsync());
-        var (_, group) = await ali.SendAsync("POST", "/api/groups", new { name = "Trip", defaultCurrency = "EGP" });
-        var id = group.GetProperty("id").GetGuid();
-        foreach (var friend in new[] { bob, cat })
-            Assert.Equal(200, await friend.StatusAsync("POST", "/api/groups/join",
-                new { inviteToken = group.GetProperty("inviteToken").GetString() }));
+        var (id, people) = await NewGroupAsync(3);
+        var (ali, bob, cat) = (people[0], people[1], people[2]);
 
         var (status, expense) = await ali.SendAsync("POST", "/api/transactions",
             Expense(id, 90, (ali.Id, 30), (bob.Id, 30), (cat.Id, 30)));
         Assert.Equal(200, status);
         return new Trip(ali, bob, cat, id, expense.GetProperty("id").GetGuid());
+    }
+
+    private async Task<(Guid Group, List<Person> People)> NewGroupAsync(int size)
+    {
+        var people = new List<Person>();
+        for (var i = 0; i < size; i++)
+            people.Add(await _api.NewPersonAsync());
+
+        var (_, group) = await people[0].SendAsync("POST", "/api/groups", new { name = "Trip", defaultCurrency = "EGP" });
+        foreach (var friend in people.Skip(1))
+            Assert.Equal(200, await friend.StatusAsync("POST", "/api/groups/join",
+                new { inviteToken = group.GetProperty("inviteToken").GetString() }));
+
+        return (group.GetProperty("id").GetGuid(), people);
+    }
+
+    /// <summary>What a member sends to rename the group, change its currency or delete it.</summary>
+    private static async Task<object> GroupBodyAsync(Person member, Guid group, string name = "Changed", string currency = "EGP")
+    {
+        var details = await member.GetAsync("/api/groups/" + group);
+        return new
+        {
+            id = group,
+            name,
+            inviteToken = details.GetProperty("inviteToken").GetString(),
+            createdById = details.GetProperty("createdById").GetGuid(),
+            defaultCurrency = currency
+        };
+    }
+
+    /// <summary>Older payments are linked to expenses. The app no longer adds such links.</summary>
+    private async Task LinkToExpenseAsync(Guid payment, Trip trip, decimal amount)
+    {
+        using var scope = _api.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.SettlementAllocations.Add(new SettlementAllocation
+        {
+            SettlementId = payment,
+            TransactionId = trip.Expense,
+            DebtorUserId = trip.Bob.Id,
+            AllocatedAmount = amount
+        });
+        await db.SaveChangesAsync();
     }
 
     private static async Task<decimal> BalanceAsync(Person person, Guid group)
@@ -78,12 +125,12 @@ public class MoneyApiTests
         await AssertBalancesAsync(trip, 60, -30, -30);
 
         var (status, payment) = await trip.Bob.SendAsync("POST", "/api/settlements",
-            trip.Payment(trip.Bob, trip.Ali, 10.01m, (trip.Bob.Id, 10.01m)));
+            trip.Payment(trip.Bob, trip.Ali, 10.01m));
         Assert.Equal(200, status);
         await AssertBalancesAsync(trip, 49.99m, -19.99m, -30);
 
         Assert.Equal(200, await trip.Bob.StatusAsync("POST", "/api/settlements",
-            trip.Payment(trip.Bob, trip.Ali, 19.99m, (trip.Bob.Id, 19.99m))));
+            trip.Payment(trip.Bob, trip.Ali, 19.99m)));
         await AssertBalancesAsync(trip, 30, 0, -30);
 
         Assert.Equal(200, await trip.Bob.StatusAsync("DELETE", "/api/settlements", payment));
@@ -136,14 +183,15 @@ public class MoneyApiTests
         var (ali, bob, cat) = (trip.Ali, trip.Bob, trip.Cat);
         var wrong = new Dictionary<string, object>
         {
-            ["receiver did not pay"] = trip.Payment(bob, cat, 20, (bob.Id, 20)),
-            ["share of another person"] = trip.Payment(bob, ali, 20, (cat.Id, 20)),
-            ["negative"] = trip.Payment(bob, ali, -5, (bob.Id, -5)),
-            ["zero"] = trip.Payment(bob, ali, 0, (bob.Id, 0)),
-            ["three decimals"] = trip.Payment(bob, ali, 1.005m, (bob.Id, 1.005m)),
-            ["same expense twice"] = trip.Payment(bob, ali, 20, (bob.Id, 10), (bob.Id, 10)),
-            ["no expense"] = trip.Payment(bob, ali, 20),
-            ["more than owed"] = trip.Payment(bob, ali, 30.01m, (bob.Id, 30.01m)),
+            ["receiver is not owed"] = trip.Payment(bob, cat, 20),
+            ["payer does not owe"] = trip.Payment(ali, bob, 20),
+            ["other people"] = trip.Payment(cat, ali, 20),
+            ["to themselves"] = trip.Payment(bob, bob, 20),
+            ["person outside the group"] = Payment(trip.Group, bob.Id, Guid.NewGuid(), 20),
+            ["negative"] = trip.Payment(bob, ali, -5),
+            ["zero"] = trip.Payment(bob, ali, 0),
+            ["three decimals"] = trip.Payment(bob, ali, 1.005m),
+            ["more than owed"] = trip.Payment(bob, ali, 30.01m),
         };
 
         foreach (var (name, body) in wrong)
@@ -158,8 +206,8 @@ public class MoneyApiTests
     public async Task Database_RefusesWrongAmounts()
     {
         var trip = await NewTripAsync();
-        Assert.Equal(200, await trip.Bob.StatusAsync("POST", "/api/settlements",
-            trip.Payment(trip.Bob, trip.Ali, 10, (trip.Bob.Id, 10))));
+        var (_, saved) = await trip.Bob.SendAsync("POST", "/api/settlements", trip.Payment(trip.Bob, trip.Ali, 10));
+        await LinkToExpenseAsync(saved.GetProperty("id").GetGuid(), trip, 10);
 
         using var scope = _api.App.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -194,16 +242,8 @@ public class MoneyApiTests
         var trip = await NewTripAsync();
         var (group, expense) = (trip.Group, trip.Expense);
         var (_, payment) = await trip.Bob.SendAsync("POST", "/api/settlements",
-            trip.Payment(trip.Bob, trip.Ali, 10, (trip.Bob.Id, 10)));
-        var details = await trip.Ali.GetAsync("/api/groups/" + group);
-        var renamed = new
-        {
-            id = group,
-            name = "Changed",
-            inviteToken = details.GetProperty("inviteToken").GetString(),
-            createdById = trip.Ali.Id,
-            defaultCurrency = "EGP"
-        };
+            trip.Payment(trip.Bob, trip.Ali, 10));
+        var renamed = await GroupBodyAsync(trip.Ali, group);
 
         var outsider = await _api.NewPersonAsync();
         var formerMember = trip.Cat;
@@ -211,7 +251,7 @@ public class MoneyApiTests
         {
             ("GET", $"/api/groups/{group}", null),
             ("GET", $"/api/transactions/group/{group}", null),
-            ("GET", $"/api/transactions/group/{group}/debts", null),
+            ("GET", $"/api/groups/{group}/balances", null),
             ("GET", $"/api/transactions/{expense}", null),
             ("GET", $"/api/settlements/{group}", null),
             ("PUT", "/api/groups", renamed),
@@ -221,7 +261,7 @@ public class MoneyApiTests
             ("POST", "/api/transactions", Expense(group, 5, (trip.Ali.Id, 5))),
             ("PUT", "/api/transactions", new { id = expense, description = "Changed" }),
             ("DELETE", $"/api/transactions/{expense}", null),
-            ("POST", "/api/settlements", trip.Payment(outsider, trip.Ali, 5, (outsider.Id, 5))),
+            ("POST", "/api/settlements", trip.Payment(outsider, trip.Ali, 5)),
             ("PUT", "/api/settlements", payment),
             ("DELETE", "/api/settlements", payment),
         };
@@ -229,12 +269,236 @@ public class MoneyApiTests
         foreach (var (method, path, body) in requests)
             Assert.Equal((method, path, 404), (method, path, await outsider.StatusAsync(method, path, body)));
 
+        Assert.Equal(200, await formerMember.StatusAsync("POST", "/api/settlements", trip.Payment(trip.Cat, trip.Ali, 30)));
         Assert.Equal(200, await formerMember.StatusAsync("POST", $"/api/groups/exit?groupId={group}"));
         foreach (var (method, path, body) in requests.Where(r => r.Method == "GET"))
             Assert.Equal((path, 404), (path, await formerMember.StatusAsync(method, path, body)));
 
         Assert.Equal("Trip", (await trip.Ali.GetAsync("/api/groups/" + group)).GetProperty("name").GetString());
-        Assert.Equal(50, await BalanceAsync(trip.Ali, group));
+        Assert.Equal(20, await BalanceAsync(trip.Ali, group));
         Assert.Equal(-20, await BalanceAsync(trip.Bob, group));
+    }
+
+    /// <summary>Bob paid for Ali and Cat paid for Bob, so Ali should pay Cat, although they never shared an expense.</summary>
+    [Fact]
+    public async Task SuggestedPayment_BetweenPeopleWithoutACommonExpense_CanBeRecorded()
+    {
+        var (group, people) = await NewGroupAsync(3);
+        var (ali, bob, cat) = (people[0], people[1], people[2]);
+        Assert.Equal(200, await bob.StatusAsync("POST", "/api/transactions", Expense(group, 100, (ali.Id, 100))));
+        Assert.Equal(200, await cat.StatusAsync("POST", "/api/transactions", Expense(group, 100, (bob.Id, 100))));
+
+        var balances = await ali.GetAsync($"/api/groups/{group}/balances");
+        var suggestion = Assert.Single(balances.GetProperty("suggestedPayments").EnumerateArray());
+        Assert.Equal((ali.Id, cat.Id, 100m), (
+            suggestion.GetProperty("payerUserId").GetGuid(),
+            suggestion.GetProperty("payeeUserId").GetGuid(),
+            suggestion.GetProperty("amount").GetDecimal()));
+
+        var bobsRow = balances.GetProperty("members").EnumerateArray().Single(m => m.GetProperty("userId").GetGuid() == bob.Id);
+        Assert.Equal((100m, 100m, 0m, 0m, 0m), (
+            bobsRow.GetProperty("paid").GetDecimal(),
+            bobsRow.GetProperty("share").GetDecimal(),
+            bobsRow.GetProperty("sent").GetDecimal(),
+            bobsRow.GetProperty("received").GetDecimal(),
+            bobsRow.GetProperty("balance").GetDecimal()));
+
+        Assert.Equal(200, await ali.StatusAsync("POST", "/api/settlements", Payment(group, ali.Id, cat.Id, 100)));
+        balances = await ali.GetAsync($"/api/groups/{group}/balances");
+        Assert.Equal(0, balances.GetProperty("suggestedPayments").GetArrayLength());
+        Assert.All(balances.GetProperty("members").EnumerateArray(), m => Assert.Equal(0, m.GetProperty("balance").GetDecimal()));
+    }
+
+    [Fact]
+    public async Task Receiver_CanRecordThePaymentToo()
+    {
+        var trip = await NewTripAsync();
+
+        Assert.Equal(200, await trip.Ali.StatusAsync("POST", "/api/settlements", trip.Payment(trip.Bob, trip.Ali, 30)));
+
+        await AssertBalancesAsync(trip, 30, 0, -30);
+    }
+
+    [Fact]
+    public async Task PaymentsAtTheSameMoment_NeverPayMoreThanTheDebt()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var trip = await NewTripAsync();
+
+            // Both sides record it, three payments of 10 fit
+            var answers = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => (i % 2 == 0 ? trip.Bob : trip.Ali)
+                .StatusAsync("POST", "/api/settlements", trip.Payment(trip.Bob, trip.Ali, 10))));
+
+            Assert.Equal(3, answers.Count(status => status == 200));
+            Assert.Equal(9, answers.Count(status => status == 400));
+            await AssertBalancesAsync(trip, 30, 0, -30);
+        }
+    }
+
+    [Fact]
+    public async Task SameRequestTwice_IsSavedOnce()
+    {
+        var trip = await NewTripAsync();
+        var payment = trip.Payment(trip.Bob, trip.Ali, 10, Guid.NewGuid());
+        var expense = ExpenseWithId(Guid.NewGuid(), trip.Group, 40, (trip.Ali.Id, 20), (trip.Bob.Id, 20));
+
+        var payments = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => trip.Bob.StatusAsync("POST", "/api/settlements", payment)));
+        var expenses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => trip.Bob.StatusAsync("POST", "/api/transactions", expense)));
+
+        Assert.All(payments.Concat(expenses), status => Assert.Equal(200, status));
+        Assert.Equal(1, (await trip.Bob.GetAsync("/api/settlements/" + trip.Group)).GetArrayLength());
+        await AssertBalancesAsync(trip, 30, 0, -30);
+    }
+
+    [Fact]
+    public async Task SameIdWithOtherDetails_IsRefused()
+    {
+        var trip = await NewTripAsync();
+        var id = Guid.NewGuid();
+        Assert.Equal(200, await trip.Bob.StatusAsync("POST", "/api/settlements", trip.Payment(trip.Bob, trip.Ali, 10, id)));
+
+        Assert.Equal(400, await trip.Bob.StatusAsync("POST", "/api/settlements", trip.Payment(trip.Bob, trip.Ali, 11, id)));
+        Assert.Equal(400, await trip.Bob.StatusAsync("POST", "/api/transactions",
+            ExpenseWithId(trip.Expense, trip.Group, 90, (trip.Ali.Id, 90))));
+
+        await AssertBalancesAsync(trip, 50, -20, -30);
+    }
+
+    [Fact]
+    public async Task DeletingAnExpenseAfterAPayment_ReturnsTheDebt()
+    {
+        var trip = await NewTripAsync();
+        var (_, payment) = await trip.Bob.SendAsync("POST", "/api/settlements", trip.Payment(trip.Bob, trip.Ali, 30));
+        await LinkToExpenseAsync(payment.GetProperty("id").GetGuid(), trip, 30);
+
+        Assert.Equal(200, await trip.Ali.StatusAsync("DELETE", "/api/transactions/" + trip.Expense));
+
+        await AssertBalancesAsync(trip, -30, 30, 0);
+        Assert.Equal(200, await trip.Ali.StatusAsync("POST", "/api/settlements", trip.Payment(trip.Ali, trip.Bob, 30)));
+        await AssertBalancesAsync(trip, 0, 0, 0);
+    }
+
+    [Fact]
+    public async Task OpenBalances_BlockLeavingAndDeleting()
+    {
+        var trip = await NewTripAsync();
+        var (group, exit) = (await GroupBodyAsync(trip.Ali, trip.Group), $"/api/groups/exit?groupId={trip.Group}");
+
+        Assert.Equal(400, await trip.Ali.StatusAsync("POST", exit));
+        Assert.Equal(400, await trip.Bob.StatusAsync("POST", exit));
+        Assert.Equal(400, await trip.Ali.StatusAsync("DELETE", "/api/groups", group));
+
+        var (_, payment) = await trip.Bob.SendAsync("POST", "/api/settlements", trip.Payment(trip.Bob, trip.Ali, 30));
+        Assert.Equal(200, await trip.Bob.StatusAsync("POST", exit));
+
+        // Bob would get his debt back without knowing
+        Assert.Equal(400, await trip.Ali.StatusAsync("DELETE", "/api/settlements", payment));
+        Assert.Equal(400, await trip.Ali.StatusAsync("DELETE", "/api/transactions/" + trip.Expense));
+        Assert.Equal((30, -30), (await BalanceAsync(trip.Ali, trip.Group), await BalanceAsync(trip.Cat, trip.Group)));
+
+        Assert.Equal(200, await trip.Cat.StatusAsync("POST", "/api/settlements", trip.Payment(trip.Cat, trip.Ali, 30)));
+        Assert.Equal(200, await trip.Ali.StatusAsync("DELETE", "/api/groups", group));
+        Assert.Equal(404, await trip.Ali.StatusAsync("GET", "/api/groups/" + trip.Group));
+    }
+
+    [Fact]
+    public async Task LeavingWhileAnExpenseIsAdded_NeverLeavesADebtBehind()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var (group, people) = await NewGroupAsync(2);
+            var (ali, bob) = (people[0], people[1]);
+
+            var answers = await Task.WhenAll(
+                ali.StatusAsync("POST", "/api/transactions", Expense(group, 10, (bob.Id, 10))),
+                bob.StatusAsync("POST", $"/api/groups/exit?groupId={group}"));
+
+            Assert.Equal([200, 400], answers.Order());
+        }
+    }
+
+    [Fact]
+    public async Task Currency_CanChangeOnlyBeforeTheFirstExpense()
+    {
+        var (group, people) = await NewGroupAsync(1);
+        var ali = people[0];
+
+        Assert.Equal(200, await ali.StatusAsync("PUT", "/api/groups", await GroupBodyAsync(ali, group, "Trip", "USD")));
+        Assert.Equal(200, await ali.StatusAsync("PUT", "/api/groups", await GroupBodyAsync(ali, group, "Trip", "EGP")));
+        Assert.Equal(200, await ali.StatusAsync("POST", "/api/transactions", Expense(group, 10, (ali.Id, 10))));
+
+        Assert.Equal(400, await ali.StatusAsync("PUT", "/api/groups", await GroupBodyAsync(ali, group, "Trip", "USD")));
+        Assert.Equal(200, await ali.StatusAsync("PUT", "/api/groups", await GroupBodyAsync(ali, group, " New name ")));
+
+        var details = await ali.GetAsync("/api/groups/" + group);
+        Assert.Equal(("New name", "EGP"), (details.GetProperty("name").GetString(), details.GetProperty("defaultCurrency").GetString()));
+    }
+
+    [Theory]
+    [InlineData("  ")]
+    [InlineData("ab")]
+    [InlineData(null)]
+    public async Task WrongGroupNames_AreRefused(string? name)
+    {
+        name ??= new string('a', 121);
+        var (group, people) = await NewGroupAsync(1);
+
+        Assert.Equal(400, await people[0].StatusAsync("PUT", "/api/groups", await GroupBodyAsync(people[0], group, name)));
+        Assert.Equal(400, await people[0].StatusAsync("POST", "/api/groups", new { name, defaultCurrency = "EGP" }));
+    }
+
+    /// <summary>The test keeps its own cents, so it does not trust the formula it checks.</summary>
+    [Fact]
+    public async Task RandomExpensesAndPayments_AlwaysAddUp()
+    {
+        var random = new Random(51);
+        var (group, people) = await NewGroupAsync(5);
+        var expected = people.ToDictionary(p => p.Id, _ => 0L);
+
+        async Task<JsonElement> CheckAsync()
+        {
+            var balances = await people[0].GetAsync($"/api/groups/{group}/balances");
+            Assert.Equal(expected, balances.GetProperty("members").EnumerateArray().ToDictionary(
+                m => m.GetProperty("userId").GetGuid(), m => (long)(m.GetProperty("balance").GetDecimal() * 100)));
+            Assert.Equal(0, expected.Values.Sum());
+            return balances;
+        }
+
+        for (var step = 0; step < 40; step++)
+        {
+            var payer = people[random.Next(people.Count)];
+            var shares = people.Where(_ => random.Next(3) > 0).Append(payer).Distinct()
+                .Select(p => (p.Id, Cents: random.Next(1, 100_000))).ToArray();
+            Assert.Equal(200, await payer.StatusAsync("POST", "/api/transactions",
+                Expense(group, shares.Sum(s => s.Cents) / 100m, shares.Select(s => (s.Id, s.Cents / 100m)).ToArray())));
+
+            expected[payer.Id] += shares.Sum(s => s.Cents);
+            foreach (var (id, cents) in shares)
+                expected[id] -= cents;
+            var balances = await CheckAsync();
+
+            var suggestion = balances.GetProperty("suggestedPayments").EnumerateArray().FirstOrDefault();
+            if (step % 2 == 1 || suggestion.ValueKind == JsonValueKind.Undefined)
+                continue;
+            var (from, to, amount) = Read(suggestion);
+            Assert.Equal(200, await people.Single(p => p.Id == to).StatusAsync("POST", "/api/settlements", Payment(group, from, to, amount)));
+            expected[from] += (long)(amount * 100);
+            expected[to] -= (long)(amount * 100);
+        }
+
+        foreach (var suggestion in (await CheckAsync()).GetProperty("suggestedPayments").EnumerateArray())
+        {
+            var (from, to, amount) = Read(suggestion);
+            Assert.Equal(200, await people.Single(p => p.Id == from).StatusAsync("POST", "/api/settlements", Payment(group, from, to, amount)));
+        }
+        foreach (var id in expected.Keys)
+            expected[id] = 0;
+        await CheckAsync();
+
+        static (Guid From, Guid To, decimal Amount) Read(JsonElement payment) => (
+            payment.GetProperty("payerUserId").GetGuid(),
+            payment.GetProperty("payeeUserId").GetGuid(),
+            payment.GetProperty("amount").GetDecimal());
     }
 }

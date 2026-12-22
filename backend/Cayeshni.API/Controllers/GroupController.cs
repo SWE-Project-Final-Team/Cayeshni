@@ -68,6 +68,13 @@ public class GroupController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("{groupId:guid}/balances")]
+    public async Task<ActionResult<GroupBalancesDto>> GetBalances(Guid groupId)
+    {
+        var result = await _groupService.GetGroupBalancesAsync(User.GetUserId(), groupId);
+        return Ok(result);
+    }
+
     [HttpPost("exit")]
     public async Task<IActionResult> ExitGroup(Guid groupId)
     {

@@ -83,7 +83,7 @@ public class DashboardServiceBalanceTests
 
         await ctx.SaveChangesAsync();
 
-        var sut = new DashboardService(new FakeDashboardRepository(ctx));
+        var sut = new DashboardService(new FakeDashboardRepository(ctx), new FakeGroupLedger(ctx));
 
         var bobRow = (await sut.GetGroupBalancesAsync(bobId)).Single();
         Assert.Equal(0m, bobRow.YouOwe);

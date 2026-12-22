@@ -45,3 +45,25 @@ public record GroupDetailDto(
     IReadOnlyList<GroupMemberSummaryDto> Members
 );
 
+/// <summary>Balance = paid - share + sent - received. More than zero means the group owes them.</summary>
+public record MemberBalanceDto(
+    Guid UserId,
+    decimal Paid,
+    decimal Share,
+    decimal Sent,
+    decimal Received,
+    decimal Balance
+);
+
+public record SuggestedPaymentDto(
+    Guid PayerUserId,
+    Guid PayeeUserId,
+    decimal Amount
+);
+
+public record GroupBalancesDto(
+    Guid GroupId,
+    Currency Currency,
+    IReadOnlyList<MemberBalanceDto> Members,
+    IReadOnlyList<SuggestedPaymentDto> SuggestedPayments
+);

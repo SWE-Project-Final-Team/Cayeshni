@@ -2,7 +2,7 @@
 
 import { useCallback, useId, useMemo, useState } from "react";
 import type { GraphMember } from "@/components/group-detail/transaction-split-graph";
-import type { TransferEdge } from "@/lib/group-net-balances";
+import type { SuggestedPaymentDto } from "@/lib/api/types";
 
 const W_FULL = 960;
 const H_FULL = 720;
@@ -10,7 +10,7 @@ const NODE_R_FULL = 48;
 
 type Props = {
   members: GraphMember[];
-  edges: TransferEdge[];
+  edges: SuggestedPaymentDto[];
   currencyLabel: string;
   focusUserId: string | null;
   onFocusUser: (userId: string | null) => void;
@@ -86,8 +86,8 @@ export function GroupBalanceFlowGraph({
   const drawnEdges = useMemo(() => {
     return edges
       .map((e, idx) => {
-        const p0 = positions.get(e.from);
-        const p1 = positions.get(e.to);
+        const p0 = positions.get(e.payerUserId);
+        const p1 = positions.get(e.payeeUserId);
         if (!p0 || !p1) return null;
         const curveBias = (idx % 7) * 6 - 18;
         const { sx1, sy1, sx2, sy2, mx, my } = shortenLine(
@@ -101,9 +101,9 @@ export function GroupBalanceFlowGraph({
         );
         const path = `M ${sx1} ${sy1} Q ${mx} ${my} ${sx2} ${sy2}`;
         return {
-          key: `${e.from}-${e.to}-${idx}`,
-          from: e.from,
-          to: e.to,
+          key: `${e.payerUserId}-${e.payeeUserId}-${idx}`,
+          from: e.payerUserId,
+          to: e.payeeUserId,
           amount: e.amount,
           path,
           mx,

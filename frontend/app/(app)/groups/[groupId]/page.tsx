@@ -11,19 +11,14 @@ import { owedAmountClass, oweAmountClass } from "@/lib/balance-tone";
 import { apiJson, userAvatarSrc } from "@/lib/api/client";
 import type {
   FriendDto,
+  GroupBalancesDto,
   GroupDetailDto,
-  GroupMemberBalanceDto,
   GroupMemberSummaryDto,
   PendingFriendRequestDto,
   SettlementDto,
-  TransactionDetailDto,
   TransactionDto,
 } from "@/lib/api/types";
 import { currencyCode, currencyValueFromApi } from "@/lib/currency";
-import {
-  computeMemberNetBalances,
-  simplifyToTransferEdges,
-} from "@/lib/group-net-balances";
 import { useAuth } from "@/lib/auth/auth-context";
 
 const CATEGORY_LABELS: Record<number, string> = {
@@ -60,7 +55,7 @@ function memberNameById(
   selfId: string | undefined
 ): string {
   if (selfId && userId === selfId) return "You";
-  return members.find((m) => m.userId === userId)?.displayName ?? `${userId.slice(0, 8)}…`;
+  return members.find((m) => m.userId === userId)?.displayName ?? "Former member";
 }
 
 function paidByLabel(
@@ -117,7 +112,7 @@ export default function GroupDetailPage() {
   const { accessToken, emailConfirmed, profile, apiErrorMessage } = useAuth();
 
   const [detail, setDetail] = useState<GroupDetailDto | null>(null);
-  const [balances, setBalances] = useState<GroupMemberBalanceDto[]>([]);
+  const [balances, setBalances] = useState<GroupBalancesDto | null>(null);
   const [transactions, setTransactions] = useState<TransactionDto[]>([]);
   const [settlements, setSettlements] = useState<SettlementDto[]>([]);
   const [friends, setFriends] = useState<FriendDto[]>([]);
@@ -128,8 +123,6 @@ export default function GroupDetailPage() {
   const [friendActionUserId, setFriendActionUserId] = useState<string | null>(null);
   const [friendActionErr, setFriendActionErr] = useState<string | null>(null);
   const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
-  const [txDetail, setTxDetail] = useState<TransactionDetailDto | null>(null);
-  const [txDetailLoading, setTxDetailLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -142,11 +135,10 @@ export default function GroupDetailPage() {
   const [balanceFocusUserId, setBalanceFocusUserId] = useState<string | null>(null);
   const [splitLensUserId, setSplitLensUserId] = useState<string | null>(null);
 
-  const balanceByUserId = useMemo(() => {
-    const m = new Map<string, GroupMemberBalanceDto>();
-    for (const b of balances) m.set(b.userId, b);
-    return m;
-  }, [balances]);
+  const balanceByUserId = useMemo(
+    () => new Map((balances?.members ?? []).map((m) => [m.userId, m])),
+    [balances]
+  );
 
   const sortedTransactions = useMemo(() => {
     return [...transactions].sort(
@@ -176,13 +168,6 @@ export default function GroupDetailPage() {
     [sortedTransactions, selectedTxId]
   );
 
-  const settlementsTouching = useMemo(() => {
-    if (!selectedTxId) return [];
-    return settlements.filter((s) =>
-      s.allocations.some((a) => a.transactionId === selectedTxId)
-    );
-  }, [settlements, selectedTxId]);
-
   const graphMembers = useMemo(
     () =>
       (detail?.members ?? []).map((m) => ({
@@ -209,32 +194,13 @@ export default function GroupDetailPage() {
     );
   }, [selectedListRow]);
 
-  const graphCurrencyLabel = useMemo(() => {
-    if (!detail) return "";
-    const cur = txDetail
-      ? currencyValueFromApi(txDetail.currency)
-      : selectedListRow?.currency ?? detail.defaultCurrency;
-    return currencyCode(cur);
-  }, [detail, selectedListRow, txDetail]);
+  const graphCurrencyLabel = selectedListRow
+    ? currencyCode(selectedListRow.currency)
+    : "";
 
   const groupCurrencyLabel = useMemo(
     () => (detail ? currencyCode(detail.defaultCurrency) : ""),
     [detail]
-  );
-
-  const memberIdsOrdered = useMemo(
-    () => (detail?.members ?? []).map((m) => m.userId),
-    [detail?.members]
-  );
-
-  const netByMember = useMemo(() => {
-    if (!detail) return new Map<string, number>();
-    return computeMemberNetBalances(memberIdsOrdered, transactions, settlements);
-  }, [detail, memberIdsOrdered, transactions, settlements]);
-
-  const globalTransferEdges = useMemo(
-    () => simplifyToTransferEdges(netByMember),
-    [netByMember]
   );
 
   const friendIds = useMemo(
@@ -254,21 +220,16 @@ export default function GroupDetailPage() {
     setLoading(true);
     setErr(null);
     try {
-      const [dRaw, debts, txs, stl, fr, pend] = await Promise.all([
+      const [dRaw, bal, txs, stl, fr, pend] = await Promise.all([
         apiJson<GroupDetailDto & { defaultCurrency?: string | number }>(
           `/api/groups/${groupId}`,
           { accessToken }
         ),
-        apiJson<GroupMemberBalanceDto[]>(
-          `/api/transactions/group/${groupId}/debts`,
-          { accessToken }
-        ).catch(() => [] as GroupMemberBalanceDto[]),
+        apiJson<GroupBalancesDto>(`/api/groups/${groupId}/balances`, { accessToken }),
         apiJson<TransactionDto[]>(`/api/transactions/group/${groupId}`, {
           accessToken,
-        }).catch(() => [] as TransactionDto[]),
-        apiJson<SettlementDto[]>(`/api/settlements/${groupId}`, {
-          accessToken,
-        }).catch(() => [] as SettlementDto[]),
+        }),
+        apiJson<SettlementDto[]>(`/api/settlements/${groupId}`, { accessToken }),
         apiJson<FriendDto[]>("/api/friends", { accessToken }).catch(
           () => [] as FriendDto[]
         ),
@@ -277,7 +238,7 @@ export default function GroupDetailPage() {
         }).catch(() => [] as PendingFriendRequestDto[]),
       ]);
       setDetail(normalizeDetail(dRaw));
-      setBalances(debts);
+      setBalances(bal);
       setTransactions(txs);
       setSettlements(stl);
       setFriends(fr ?? []);
@@ -285,7 +246,7 @@ export default function GroupDetailPage() {
     } catch (e) {
       setErr(apiErrorMessage(e));
       setDetail(null);
-      setBalances([]);
+      setBalances(null);
       setTransactions([]);
       setSettlements([]);
       setFriends([]);
@@ -377,7 +338,6 @@ export default function GroupDetailPage() {
 
   useEffect(() => {
     setSelectedTxId(null);
-    setTxDetail(null);
     setOutgoingFriendRequestIds(new Set());
     setFriendActionErr(null);
     setSplitLensUserId(null);
@@ -393,31 +353,6 @@ export default function GroupDetailPage() {
       return visibleTransactions[0]!.id;
     });
   }, [visibleTransactions]);
-
-  useEffect(() => {
-    if (!selectedTxId || !accessToken || !emailConfirmed) {
-      setTxDetail(null);
-      setTxDetailLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setTxDetailLoading(true);
-    void apiJson<TransactionDetailDto>(`/api/transactions/${selectedTxId}`, {
-      accessToken,
-    })
-      .then((d) => {
-        if (!cancelled && d.id === selectedTxId) setTxDetail(d);
-      })
-      .catch(() => {
-        if (!cancelled) setTxDetail(null);
-      })
-      .finally(() => {
-        if (!cancelled) setTxDetailLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedTxId, accessToken, emailConfirmed]);
 
   useEffect(() => {
     if (!selectedTxId) return;
@@ -635,14 +570,12 @@ export default function GroupDetailPage() {
                     ) : null}
                     <div className="grid sm:grid-cols-2 gap-md max-h-[min(70vh,32rem)] overflow-y-auto pr-xs">
                       {detail.members.map((m) => {
-                        const b = balanceByUserId.get(m.userId);
                         const isSelf = profile?.id === m.userId;
                         const isFriend = friendIds.has(m.userId);
                         const hasIncomingRequest = pendingRequesterIds.has(m.userId);
                         const requestSent = outgoingFriendRequestIds.has(m.userId);
                         const busyThis = friendActionUserId === m.userId;
-                        const net = netByMember.get(m.userId) ?? 0;
-                        const netRounded = Math.round(net * 100) / 100;
+                        const net = balanceByUserId.get(m.userId)?.balance ?? 0;
                         const selectedCard = balanceFocusUserId === m.userId;
                         function activateMemberCard() {
                           setGraphMode("group");
@@ -697,15 +630,15 @@ export default function GroupDetailPage() {
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-xs rounded-lg bg-surface-container-low/80 px-sm py-1 text-[11px] tabular-nums leading-tight">
                               <span className="text-on-surface-variant">Net in group</span>
-                              {Math.abs(netRounded) < 0.01 ? (
+                              {net === 0 ? (
                                 <span className="font-semibold text-on-surface">Even</span>
-                              ) : netRounded > 0 ? (
-                                <span className={`font-semibold ${owedAmountClass(netRounded)}`}>
-                                  +{groupCurrencyLabel} {netRounded.toFixed(2)} owed to them
+                              ) : net > 0 ? (
+                                <span className={`font-semibold ${owedAmountClass(net)}`}>
+                                  +{groupCurrencyLabel} {net.toFixed(2)} owed to them
                                 </span>
                               ) : (
-                                <span className={`font-semibold ${oweAmountClass(-netRounded)}`}>
-                                  {groupCurrencyLabel} {(-netRounded).toFixed(2)} they owe
+                                <span className={`font-semibold ${oweAmountClass(-net)}`}>
+                                  {groupCurrencyLabel} {(-net).toFixed(2)} they owe
                                 </span>
                               )}
                             </div>
@@ -941,8 +874,8 @@ export default function GroupDetailPage() {
                     </p>
                     <ul className="space-y-sm">
                       {(detail?.members ?? []).map((m) => {
-                        const net = netByMember.get(m.userId) ?? 0;
-                        const netRounded = Math.round(net * 100) / 100;
+                        const row = balanceByUserId.get(m.userId);
+                        const net = row?.balance ?? 0;
                         const isYou = profile?.id === m.userId;
                         return (
                           <li
@@ -959,18 +892,24 @@ export default function GroupDetailPage() {
                               {rosterLabel(m, profile?.id)}
                             </p>
                             <p className="tabular-nums mt-px">
-                              {Math.abs(netRounded) < 0.01 ? (
+                              {net === 0 ? (
                                 <span className="text-on-surface-variant">Even</span>
-                              ) : netRounded > 0 ? (
-                                <span className={owedAmountClass(netRounded)}>
-                                  +{groupCurrencyLabel} {netRounded.toFixed(2)} owed to them
+                              ) : net > 0 ? (
+                                <span className={owedAmountClass(net)}>
+                                  +{groupCurrencyLabel} {net.toFixed(2)} owed to them
                                 </span>
                               ) : (
-                                <span className={oweAmountClass(-netRounded)}>
-                                  {groupCurrencyLabel} {(-netRounded).toFixed(2)} they owe
+                                <span className={oweAmountClass(-net)}>
+                                  {groupCurrencyLabel} {(-net).toFixed(2)} they owe
                                 </span>
                               )}
                             </p>
+                            {row ? (
+                              <p className="tabular-nums mt-px text-[11px] text-on-surface-variant">
+                                Expenses paid {row.paid.toFixed(2)} · share {row.share.toFixed(2)} · paid back{" "}
+                                {row.sent.toFixed(2)} · got back {row.received.toFixed(2)}
+                              </p>
+                            ) : null}
                           </li>
                         );
                       })}
@@ -979,7 +918,7 @@ export default function GroupDetailPage() {
                   <div ref={groupGraphRef} className="flex min-h-[min(40vh,320px)] w-full min-w-0 flex-1 flex-col scroll-mt-6">
                     <GroupBalanceFlowGraph
                       members={graphMembers}
-                      edges={globalTransferEdges}
+                      edges={balances?.suggestedPayments ?? []}
                       currencyLabel={groupCurrencyLabel}
                       focusUserId={balanceFocusUserId}
                       onFocusUser={setBalanceFocusUserId}
@@ -1067,16 +1006,11 @@ export default function GroupDetailPage() {
             >
               <TransactionDetailPanel
                 listRow={selectedListRow}
-                detail={txDetail}
-                detailLoading={txDetailLoading}
                 roster={detail.members}
                 selfUserId={profile?.id}
                 categoryDisplay={
                   selectedListRow ? categoryLabel(selectedListRow.category) : ""
                 }
-                settlementsTouching={settlementsTouching}
-                showPerMemberBalances={false}
-                showSettlementsTouching={false}
               />
             </aside>
           </section>

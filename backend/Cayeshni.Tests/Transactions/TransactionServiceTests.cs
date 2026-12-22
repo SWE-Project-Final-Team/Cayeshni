@@ -66,7 +66,7 @@ public class TransactionServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
+        var service = new TransactionService(new FakeTransactionRepository(context), new FakeGroupLedger(context));
         var (userId, groupId) = await SetupTestDataAsync(context);
         
         var memberId = Guid.NewGuid();
@@ -99,7 +99,7 @@ public class TransactionServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
+        var service = new TransactionService(new FakeTransactionRepository(context), new FakeGroupLedger(context));
         var (userId, groupId) = await SetupTestDataAsync(context);
         
         var memberId = Guid.NewGuid();
@@ -133,7 +133,7 @@ public class TransactionServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
+        var service = new TransactionService(new FakeTransactionRepository(context), new FakeGroupLedger(context));
         var (userId, groupId) = await SetupTestDataAsync(context);
 
         var memberId = Guid.NewGuid();
@@ -161,7 +161,7 @@ public class TransactionServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
+        var service = new TransactionService(new FakeTransactionRepository(context), new FakeGroupLedger(context));
         var userId = Guid.NewGuid();
         var groupId = Guid.NewGuid();
 
@@ -189,7 +189,7 @@ public class TransactionServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
+        var service = new TransactionService(new FakeTransactionRepository(context), new FakeGroupLedger(context));
         var (userId, groupId) = await SetupTestDataAsync(context);
 
         var memberId = Guid.NewGuid();
@@ -220,7 +220,7 @@ public class TransactionServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
+        var service = new TransactionService(new FakeTransactionRepository(context), new FakeGroupLedger(context));
         var (userId, groupId) = await SetupTestDataAsync(context);
 
         var memberId = Guid.NewGuid();
@@ -257,66 +257,11 @@ public class TransactionServiceTests
     }
 
     [Fact]
-    public async Task GetTransactionWithBalancesAsync_ShowsSettledAmounts()
-    {
-        // Arrange
-        var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
-        var (userId, groupId) = await SetupTestDataAsync(context);
-
-        var memberId = Guid.NewGuid();
-        var member = new GroupMember { GroupId = groupId, UserId = memberId };
-        context.GroupMembers.Add(member);
-        await context.SaveChangesAsync();
-
-        var dto = new CreateTransactionDto(
-            groupId,
-            100m,
-            Currency.USD,
-            TransactionCategory.Food,
-            "Dinner",
-            new List<TransactionMemberDto> { new(memberId, 100m) }
-        );
-        var transaction = await service.CreateTransactionAsync(userId, dto);
-
-        // Add a settlement allocation
-        var settlement = new Settlement
-        {
-            Id = Guid.NewGuid(),
-            GroupId = groupId,
-            PayerUserId = memberId,
-            PayeeUserId = userId,
-            Amount = 60m,
-            Currency = Currency.USD
-        };
-        context.Settlements.Add(settlement);
-
-        var allocation = new SettlementAllocation
-        {
-            SettlementId = settlement.Id,
-            TransactionId = transaction.Id,
-            DebtorUserId = memberId,
-            AllocatedAmount = 60m
-        };
-        context.SettlementAllocations.Add(allocation);
-        await context.SaveChangesAsync();
-
-        // Act
-        var result = await service.GetTransactionWithBalancesAsync(userId, transaction.Id);
-
-        // Assert
-        Assert.Single(result.Members);
-        Assert.Equal(100m, result.Members[0].TotalOwed);
-        Assert.Equal(60m, result.Members[0].SettledAmount);
-        Assert.Equal(40m, result.Members[0].RemainingOwed);
-    }
-
-    [Fact]
     public async Task DeleteTransactionAsync_OnlyPayerCanDelete()
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
+        var service = new TransactionService(new FakeTransactionRepository(context), new FakeGroupLedger(context));
         var (userId, groupId) = await SetupTestDataAsync(context);
 
         var memberId = Guid.NewGuid();
@@ -340,150 +285,4 @@ public class TransactionServiceTests
         );
     }
 
-    [Fact]
-    public async Task DeleteTransactionAsync_CannotDeleteWithSettlements()
-    {
-        // Arrange
-        var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
-        var (userId, groupId) = await SetupTestDataAsync(context);
-
-        var memberId = Guid.NewGuid();
-        var member = new GroupMember { GroupId = groupId, UserId = memberId };
-        context.GroupMembers.Add(member);
-        await context.SaveChangesAsync();
-
-        var dto = new CreateTransactionDto(
-            groupId,
-            100m,
-            Currency.USD,
-            TransactionCategory.Food,
-            "Dinner",
-            new List<TransactionMemberDto> { new(memberId, 100m) }
-        );
-        var transaction = await service.CreateTransactionAsync(userId, dto);
-
-        // Add settlement allocation
-        var settlement = new Settlement
-        {
-            Id = Guid.NewGuid(),
-            GroupId = groupId,
-            PayerUserId = memberId,
-            PayeeUserId = userId,
-            Amount = 50m,
-            Currency = Currency.USD
-        };
-        context.Settlements.Add(settlement);
-        context.SettlementAllocations.Add(new SettlementAllocation
-        {
-            SettlementId = settlement.Id,
-            TransactionId = transaction.Id,
-            DebtorUserId = memberId,
-            AllocatedAmount = 50m
-        });
-        await context.SaveChangesAsync();
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ValidationException>(
-            () => service.DeleteTransactionAsync(userId, transaction.Id)
-        );
-    }
-
-    [Fact]
-    public async Task GetGroupDebtsAsync_CalculatesTotalAndRemainingDebts()
-    {
-        // Arrange
-        var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
-        var (userId, groupId) = await SetupTestDataAsync(context);
-
-        var bobId = Guid.NewGuid();
-        var bobMember = new GroupMember { GroupId = groupId, UserId = bobId };
-        context.GroupMembers.Add(bobMember);
-        await context.SaveChangesAsync();
-
-        // Create two transactions where Bob owes
-        var trans1Dto = new CreateTransactionDto(
-            groupId,
-            100m,
-            Currency.USD,
-            TransactionCategory.Food,
-            "Food",
-            new List<TransactionMemberDto> { new(bobId, 100m) }
-        );
-        var trans1 = await service.CreateTransactionAsync(userId, trans1Dto);
-
-        var trans2Dto = new CreateTransactionDto(
-            groupId,
-            60m,
-            Currency.USD,
-            TransactionCategory.Transport,
-            "Uber",
-            new List<TransactionMemberDto> { new(bobId, 60m) }
-        );
-        await service.CreateTransactionAsync(userId, trans2Dto);
-
-        // Act
-        var debts = await service.GetGroupDebtsAsync(userId, groupId);
-
-        // Assert
-        var bobDebt = debts.First(d => d.UserId == bobId);
-        Assert.Equal(160m, bobDebt.TotalOwed);
-        Assert.Equal(0m, bobDebt.SettledAmount);
-        Assert.Equal(160m, bobDebt.RemainingOwed);
-    }
-
-    [Fact]
-    public async Task GetGroupDebtsAsync_WithSettlements_ReducesRemainingOwed()
-    {
-        // Arrange
-        var context = GetTestDbContext();
-        var service = new TransactionService(new FakeTransactionRepository(context));
-        var (userId, groupId) = await SetupTestDataAsync(context);
-
-        var bobId = Guid.NewGuid();
-        var bobMember = new GroupMember { GroupId = groupId, UserId = bobId };
-        context.GroupMembers.Add(bobMember);
-        await context.SaveChangesAsync();
-
-        var transDto = new CreateTransactionDto(
-            groupId,
-            100m,
-            Currency.USD,
-            TransactionCategory.Food,
-            "Food",
-            new List<TransactionMemberDto> { new(bobId, 100m) }
-        );
-        var trans = await service.CreateTransactionAsync(userId, transDto);
-
-        // Add settlement for 60
-        var settlement = new Settlement
-        {
-            Id = Guid.NewGuid(),
-            GroupId = groupId,
-            PayerUserId = bobId,
-            PayeeUserId = userId,
-            Amount = 60m,
-            Currency = Currency.USD
-        };
-        context.Settlements.Add(settlement);
-        context.SettlementAllocations.Add(new SettlementAllocation
-        {
-            SettlementId = settlement.Id,
-            TransactionId = trans.Id,
-            DebtorUserId = bobId,
-            AllocatedAmount = 60m
-        });
-        await context.SaveChangesAsync();
-
-        // Act
-        var debts = await service.GetGroupDebtsAsync(userId, groupId);
-
-        // Assert
-        var bobDebt = debts.First(d => d.UserId == bobId);
-        Assert.Equal(100m, bobDebt.TotalOwed);
-        Assert.Equal(60m, bobDebt.SettledAmount);
-        Assert.Equal(40m, bobDebt.RemainingOwed);
-    }
 }
-

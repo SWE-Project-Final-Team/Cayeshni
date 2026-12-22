@@ -22,7 +22,7 @@ public class GroupDeletionTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService());
+        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService(), new FakeGroupLedger(context));
         var userId = Guid.NewGuid();
         var groupResult = await service.CreateGroupAsync(userId, new CreateGroupDto("Delete Test"));
         var groupDto = new GroupResponseDto(groupResult.Id, groupResult.Name, groupResult.InviteToken, groupResult.CreatedById, groupResult.DefaultCurrency);
@@ -40,7 +40,7 @@ public class GroupDeletionTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService());
+        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService(), new FakeGroupLedger(context));
         var creatorId = Guid.NewGuid();
         var nonCreatorId = Guid.NewGuid();
         var groupResult = await service.CreateGroupAsync(creatorId, new CreateGroupDto("Delete Test"));
@@ -59,7 +59,7 @@ public class GroupDeletionTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService());
+        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService(), new FakeGroupLedger(context));
         var userId = Guid.NewGuid();
         var nonExistentGroupId = Guid.NewGuid();
         var groupDto = new GroupResponseDto(nonExistentGroupId, "Fake", "fake-token", userId, Cayeshni.Domain.Enums.Currency.USD);
@@ -75,7 +75,7 @@ public class GroupDeletionTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService());
+        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService(), new FakeGroupLedger(context));
         var creatorId = Guid.NewGuid();
         var userId1 = Guid.NewGuid();
         var userId2 = Guid.NewGuid();

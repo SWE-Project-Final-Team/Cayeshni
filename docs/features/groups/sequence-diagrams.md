@@ -104,6 +104,8 @@ sequenceDiagram
             Service-->>Controller: Exception
             Controller-->>User: 400 Error
         else Member found
+            Service->>DB: Get the balance of the user
+            Note over Service: If it is not zero: 400, settle up first
             Service->>DB: Remove GroupMember
             
             alt Last member?
@@ -131,9 +133,10 @@ sequenceDiagram
 3. Service queries group with all members
 4. If group not found: return 404 NotFoundException
 5. If user not a member: return 400 Exception
-6. Remove user from GroupMembers
-7. **Special Logic:**
+6. If the balance of the user is not zero: return 400
+7. Remove user from GroupMembers
+8. **Special Logic:**
    - If user was last member: delete entire group
    - If user was creator but not last member: transfer owner role to oldest (by JoinedAt) member
    - If user was regular member: no additional action
-8. Persist changes and return success
+9. Persist changes and return success

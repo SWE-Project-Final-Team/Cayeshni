@@ -3,7 +3,8 @@ export type GroupDto = {
   name: string;
   inviteToken: string;
   createdById: string;
-  defaultCurrency: number;
+  /** The API sends the name, e.g. `"EGP"`. */
+  defaultCurrency: string | number;
 };
 
 /** GET /api/groups/pending-invites */
@@ -32,7 +33,8 @@ export type GroupDetailDto = {
   name: string;
   inviteToken: string;
   createdById: string;
-  defaultCurrency: number;
+  /** The API sends the name, e.g. `"EGP"`. */
+  defaultCurrency: string | number;
   members: GroupMemberSummaryDto[];
 };
 
@@ -63,12 +65,26 @@ export type DashboardActivityItemDto = {
   note: string | null;
 };
 
-/** From GET /api/transactions/group/{groupId}/debts — one row per group member. */
-export type GroupMemberBalanceDto = {
-  userId: string;
-  totalOwed: number;
-  settledAmount: number;
-  remainingOwed: number;
+/** From GET /api/groups/{groupId}/balances: the only source for who owes what. */
+export type GroupBalancesDto = {
+  groupId: string;
+  currency: string | number;
+  /** `balance` is paid - share + sent - received. Above zero means the group owes them. */
+  members: {
+    userId: string;
+    paid: number;
+    share: number;
+    sent: number;
+    received: number;
+    balance: number;
+  }[];
+  suggestedPayments: SuggestedPaymentDto[];
+};
+
+export type SuggestedPaymentDto = {
+  payerUserId: string;
+  payeeUserId: string;
+  amount: number;
 };
 
 export type TransactionDto = {
@@ -78,29 +94,11 @@ export type TransactionDto = {
   /** Display name of payer (`AppUser.Name`); use when not the current user. */
   paidByDisplayName: string;
   totalAmount: number;
-  currency: number;
+  currency: string | number;
   category: number;
   description: string | null;
   createdAt: string;
   members: { userId: string; amountOwed: number }[];
-};
-
-/** From GET /api/transactions/{id} — per-member balances including settlements. */
-export type TransactionDetailDto = {
-  id: string;
-  groupId: string;
-  paidByUserId: string;
-  totalAmount: number;
-  currency: number | string;
-  category: number;
-  description: string | null;
-  createdAt: string;
-  members: {
-    userId: string;
-    totalOwed: number;
-    settledAmount: number;
-    remainingOwed: number;
-  }[];
 };
 
 export type SettlementDto = {
@@ -113,11 +111,6 @@ export type SettlementDto = {
   currency: string | number;
   createdAt: string;
   note: string | null;
-  allocations: {
-    transactionId: string;
-    debtorUserId: string;
-    allocatedAmount: number;
-  }[];
 };
 
 /** GET /api/friends */

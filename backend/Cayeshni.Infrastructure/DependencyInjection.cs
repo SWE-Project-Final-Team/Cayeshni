@@ -123,6 +123,7 @@ public static class DependencyInjection
         services.AddScoped<IDashboardRepository, DashboardRepository>();
         services.AddScoped<ITransactionRepository, TransactionRepository>();
         services.AddScoped<ISettlementRepository, SettlementRepository>();
+        services.AddScoped<IGroupLedger, GroupLedger>();
 
         services.AddHostedService<UnverifiedUserCleanupService>();
 

@@ -10,8 +10,6 @@ public interface ITransactionRepository
     Task<List<Transaction>> GetTransactionsByGroupIdAsync(Guid groupId);
     Task<string?> GetUserNameAsync(Guid userId);
     Task<Transaction?> GetTransactionWithIncludesAsync(Guid transactionId);
-    Task<bool> TransactionHasSettlementsAsync(Guid transactionId);
-    Task<List<TransactionMember>> GetTransactionMembersByTransactionIdsAsync(IEnumerable<Guid> transactionIds);
     Task RemoveTransactionAsync(Transaction transaction);
 }
 

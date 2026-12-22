@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { apiJson } from "@/lib/api/client";
+import { createRequestIds } from "@/lib/api/request-id";
 import type {
   GroupDetailDto,
   GroupDto,
@@ -75,6 +76,7 @@ export default function ExpensesPage() {
 function ExpensesPageInner() {
   const searchParams = useSearchParams();
   const urlGroupApplied = useRef(false);
+  const [requestIds] = useState(() => createRequestIds());
   const { accessToken, emailConfirmed, profile, apiErrorMessage } = useAuth();
   const [groups, setGroups] = useState<GroupDto[]>([]);
   const [groupId, setGroupId] = useState("");
@@ -256,18 +258,20 @@ function ExpensesPageInner() {
     setFormErr(null);
     setSubmitting(true);
     try {
+      const expense = {
+        groupId,
+        totalAmount: total,
+        currency: selectedGroup.defaultCurrency,
+        category,
+        description: description.trim() || null,
+        members: splits,
+      };
       await apiJson<TransactionDto>("/api/transactions", {
         method: "POST",
         accessToken,
-        json: {
-          groupId,
-          totalAmount: total,
-          currency: selectedGroup.defaultCurrency,
-          category,
-          description: description.trim() || null,
-          members: splits,
-        },
+        json: { id: requestIds.for(expense), ...expense },
       });
+      requestIds.done();
       setAmount("");
       setDescription("");
       setCategory(6);
@@ -290,11 +294,11 @@ function ExpensesPageInner() {
         method: "DELETE",
         accessToken,
       });
-      setTransactionToDelete(null);
       await loadTx();
     } catch (e) {
       setFormErr(apiErrorMessage(e));
     } finally {
+      setTransactionToDelete(null);
       setDeletePending(false);
     }
   }
@@ -651,7 +655,7 @@ function ExpensesPageInner() {
       <ConfirmDialog
         open={transactionToDelete != null}
         title="Delete this expense?"
-        description="This will remove the transaction. If it already has settlements, the API may reject the delete until those are removed first."
+        description="Everyone's balance changes back. If people already paid you for it, you will owe them that money."
         confirmLabel="Delete expense"
         cancelLabel="Keep it"
         danger

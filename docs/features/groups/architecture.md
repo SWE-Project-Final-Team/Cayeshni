@@ -80,7 +80,7 @@ Defines core entities:
 
 1. **Create Group**: Controller → Service (validate) → DB (create Group + add Member)
 2. **Join Group**: Controller → Service (validate token & membership) → DB (add Member)
-3. **Exit Group**: Controller → Service (validate, check role, manage deletion) → DB (remove Member)
+3. **Exit Group**: Controller → Service (validate, check balance and role, manage deletion) → DB (remove Member)
 4. **Get Groups**: Controller → Service → DB (query with members) → return DTOs
-5. **Update Group**: Controller → Service (validate creator) → DB (update Group)
-6. **Delete Group**: Controller → Service (validate creator) → DB (remove all Members + Group)
+5. **Update Group**: Controller → Service (validate creator, name and currency) → DB (update Group)
+6. **Delete Group**: Controller → Service (validate creator, check that everyone is settled up) → DB (remove all Members + Group)

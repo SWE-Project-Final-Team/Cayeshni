@@ -7,13 +7,15 @@ public record TransactionMemberDto(
     decimal AmountOwed
 );
 
+/// <param name="Id">Chosen by the app that sends it, so the same expense sent twice is saved once.</param>
 public record CreateTransactionDto(
     Guid GroupId,
     decimal TotalAmount,
     Currency Currency,
     TransactionCategory Category = TransactionCategory.Other,
     string? Description = null,
-    List<TransactionMemberDto>? Members = null
+    List<TransactionMemberDto>? Members = null,
+    Guid? Id = null
 );
 
 public record TransactionResponseDto(
@@ -34,23 +36,3 @@ public record UpdateTransactionDto(
     string? Description = null,
     TransactionCategory? Category = null
 );
-
-public record TransactionMemberBalanceDto(
-    Guid UserId,
-    decimal TotalOwed,
-    decimal SettledAmount,
-    decimal RemainingOwed
-);
-
-public record TransactionDetailDto(
-    Guid Id,
-    Guid GroupId,
-    Guid PaidByUserId,
-    decimal TotalAmount,
-    Currency Currency,
-    TransactionCategory Category,
-    string? Description,
-    DateTime CreatedAt,
-    List<TransactionMemberBalanceDto> Members
-);
-

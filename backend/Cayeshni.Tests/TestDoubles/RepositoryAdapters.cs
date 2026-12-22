@@ -131,10 +131,7 @@ public sealed class FakeDashboardRepository : IDashboardRepository
     public FakeDashboardRepository(AppDbContext db) => _db = db;
 
     public Task<List<GroupMember>> GetMembershipsForUserAsync(Guid userId)
-        => _db.GroupMembers.Where(m => m.UserId == userId).ToListAsync();
-
-    public Task<List<GroupMember>> GetMembersByGroupIdsAsync(IEnumerable<Guid> groupIds)
-        => _db.GroupMembers.Where(m => groupIds.Contains(m.GroupId)).ToListAsync();
+        => _db.GroupMembers.Include(m => m.Group).Where(m => m.UserId == userId).ToListAsync();
 
     public Task<List<Transaction>> GetTransactionsByGroupIdsAsync(IEnumerable<Guid> groupIds)
         => _db.Transactions.Include(t => t.TransactionMembers).Where(t => groupIds.Contains(t.GroupId)).ToListAsync();
@@ -173,14 +170,7 @@ public sealed class FakeTransactionRepository : ITransactionRepository
     public Task<Transaction?> GetTransactionWithIncludesAsync(Guid transactionId)
         => _db.Transactions
             .Include(t => t.TransactionMembers)
-            .Include(t => t.Allocations)
             .FirstOrDefaultAsync(t => t.Id == transactionId);
-
-    public Task<bool> TransactionHasSettlementsAsync(Guid transactionId)
-        => _db.SettlementAllocations.AnyAsync(sa => sa.TransactionId == transactionId);
-
-    public Task<List<TransactionMember>> GetTransactionMembersByTransactionIdsAsync(IEnumerable<Guid> transactionIds)
-        => _db.TransactionMembers.Include(tm => tm.Allocations).Where(tm => transactionIds.Contains(tm.TransactionId)).ToListAsync();
 
     public Task RemoveTransactionAsync(Transaction transaction)
     {
@@ -203,16 +193,10 @@ public sealed class FakeSettlementRepository : ISettlementRepository
         return Task.CompletedTask;
     }
 
-    public Task AddSettlementAllocationsAsync(IEnumerable<SettlementAllocation> allocations)
-    {
-        _db.SettlementAllocations.AddRange(allocations);
-        return Task.CompletedTask;
-    }
-
     public Task SaveChangesAsync() => _db.SaveChangesAsync();
 
-    public Task<Settlement?> GetSettlementWithAllocationsAsync(Guid settlementId)
-        => _db.Settlements.Include(s => s.Allocations).FirstOrDefaultAsync(s => s.Id == settlementId);
+    public Task<Settlement?> GetSettlementAsync(Guid settlementId)
+        => _db.Settlements.FirstOrDefaultAsync(s => s.Id == settlementId);
 
     public Task RemoveSettlementAsync(Settlement settlement)
     {
@@ -221,12 +205,5 @@ public sealed class FakeSettlementRepository : ISettlementRepository
     }
 
     public Task<List<Settlement>> GetSettlementsByGroupIdAsync(Guid groupId)
-        => _db.Settlements.Include(s => s.Allocations).Where(s => s.GroupId == groupId).ToListAsync();
-
-    public Task<decimal> SumExistingAllocationsForTransactionAndDebtorAsync(Guid transactionId, Guid debtorUserId)
-        => _db.SettlementAllocations.Where(a => a.TransactionId == transactionId && a.DebtorUserId == debtorUserId).SumAsync(a => a.AllocatedAmount);
-
-    public Task<List<Transaction>> GetTransactionsByGroupIdAsync(Guid groupId)
-        => _db.Transactions.Include(t => t.TransactionMembers).Where(t => t.GroupId == groupId).ToListAsync();
+        => _db.Settlements.Where(s => s.GroupId == groupId).ToListAsync();
 }
-

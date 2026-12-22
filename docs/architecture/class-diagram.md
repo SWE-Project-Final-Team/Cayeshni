@@ -211,7 +211,7 @@ IdentityUser <|-- AppUser : extends
 - **Transaction**: Expense record with category and currency
 - **TransactionMember**: Records individual amounts owed by group members
 - **Settlement**: Direct payment between users
-- **SettlementAllocation**: Links settlements to original transactions for allocation tracking
+- **SettlementAllocation**: Links older settlements to single transactions. Kept as history, no longer used
 
 ### Social Features
 - **Friendship**: User relationships with status

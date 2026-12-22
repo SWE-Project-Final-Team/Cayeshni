@@ -22,7 +22,7 @@ public class GroupUpdateTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService());
+        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService(), new FakeGroupLedger(context));
         var userId = Guid.NewGuid();
         var groupResult = await service.CreateGroupAsync(userId, new CreateGroupDto("Original Name"));
         var updatedGroupDto = new GroupResponseDto(groupResult.Id, "Updated Name", groupResult.InviteToken, userId, groupResult.DefaultCurrency);
@@ -41,7 +41,7 @@ public class GroupUpdateTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService());
+        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService(), new FakeGroupLedger(context));
         var creatorId = Guid.NewGuid();
         var nonCreatorId = Guid.NewGuid();
         var groupResult = await service.CreateGroupAsync(creatorId, new CreateGroupDto("Original Name"));
@@ -60,7 +60,7 @@ public class GroupUpdateTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService());
+        var service = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService(), new FakeGroupLedger(context));
         var userId = Guid.NewGuid();
         var groupDto = new GroupResponseDto(Guid.NewGuid(), "Fake", "fake-token", userId, Cayeshni.Domain.Enums.Currency.USD);
 

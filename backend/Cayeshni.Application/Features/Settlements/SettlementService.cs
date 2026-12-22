@@ -1,5 +1,6 @@
 using Cayeshni.Application.Common;
 using Cayeshni.Application.Common.Exceptions;
+using Cayeshni.Application.Common.Interfaces;
 using Cayeshni.Domain.Entities;
 using Cayeshni.Domain.Utilities;
 
@@ -8,138 +9,113 @@ namespace Cayeshni.Application.Features.Settlements;
 public class SettlementService
 {
     private readonly ISettlementRepository _repo;
+    private readonly IGroupLedger _ledger;
 
-    public SettlementService(ISettlementRepository repo)
+    public SettlementService(ISettlementRepository repo, IGroupLedger ledger)
     {
         _repo = repo;
+        _ledger = ledger;
     }
 
+    /// <summary>Either the person who paid or the person who received the money can record it.</summary>
     public async Task<SettlementResponseDto> CreateSettlementAsync(Guid userId, CreateSettlementDto dto)
     {
-        var group = (await _repo.GetGroupWithMembersAsync(dto.GroupId))
-            .RequireMember(dto.GroupId, userId);
+        var id = dto.Id ?? Guid.NewGuid();
 
-        // People record only their own payments
-        if (userId != dto.PayerUserId)
-            throw new ValidationException("User can only create settlements as the payer.");
-
-        if (!group.HasMember(dto.PayeeUserId))
-            throw new ValidationException("Payer and payee must be members of the group.");
-
-        if (dto.PayerUserId == dto.PayeeUserId)
-            throw new ValidationException("Payer and payee must be different users.");
-
-        // Validate currency matches group's default currency
-        if (dto.Currency != group.DefaultCurrency)
-            throw new ValidationException($"Settlement currency must match group's default currency ({group.DefaultCurrency}).");
-
-        // Validate amounts
-        if (!MoneyRules.IsValidAmount(dto.Amount))
-            throw new ValidationException("The amount must be more than zero, with at most two decimals.");
-
-        if (dto.Allocations is null || dto.Allocations.Count == 0)
-            throw new ValidationException("Choose at least one expense to settle.");
-
-        if (dto.Allocations.Any(a => !MoneyRules.IsValidAmount(a.AllocatedAmount)))
-            throw new ValidationException("Each allocated amount must be more than zero, with at most two decimals.");
-
-        if (dto.Allocations.Any(a => a.DebtorUserId != dto.PayerUserId))
-            throw new ValidationException("A payment can only settle the payer's own shares.");
-
-        if (dto.Allocations.Select(a => a.TransactionId).Distinct().Count() != dto.Allocations.Count)
-            throw new ValidationException("Each expense can be listed only once.");
-
-        // Validate that total amount equals sum of allocations
-        var totalAllocated = dto.Allocations.Sum(a => a.AllocatedAmount);
-        if (totalAllocated != dto.Amount)
-            throw new ValidationException($"Settlement amount ({dto.Amount}) must equal sum of allocations ({totalAllocated}).");
-
-        // Load transactions for this group to validate allocations
-        var transactions = await _repo.GetTransactionsByGroupIdAsync(dto.GroupId);
-
-        foreach (var allocation in dto.Allocations)
+        return await _ledger.ChangeAsync(dto.GroupId, async () =>
         {
-            var transaction = transactions.FirstOrDefault(t => t.Id == allocation.TransactionId)
-                ?? throw new NotFoundException(nameof(Transaction), allocation.TransactionId);
+            var group = (await _repo.GetGroupWithMembersAsync(dto.GroupId))
+                .RequireMember(dto.GroupId, userId);
 
-            if (transaction.GroupId != dto.GroupId)
-                throw new ValidationException($"Transaction {allocation.TransactionId} does not belong to this group.");
+            if (userId != dto.PayerUserId && userId != dto.PayeeUserId)
+                throw new ValidationException("You can only record payments that you made or received.");
 
-            if (transaction.PaidByUserId != dto.PayeeUserId)
-                throw new ValidationException("A payment can only settle expenses that the receiver paid for.");
+            if (!group.HasMember(dto.PayerUserId) || !group.HasMember(dto.PayeeUserId))
+                throw new ValidationException("Payer and payee must be members of the group.");
 
-            var transactionMember = transaction.TransactionMembers
-                .FirstOrDefault(tm => tm.UserId == allocation.DebtorUserId)
-                ?? throw new ValidationException($"User {allocation.DebtorUserId} is not part of transaction {allocation.TransactionId}.");
+            if (dto.PayerUserId == dto.PayeeUserId)
+                throw new ValidationException("Payer and payee must be different users.");
 
-            // Calculate remaining amount owed
-            var alreadySettled = await _repo.SumExistingAllocationsForTransactionAndDebtorAsync(allocation.TransactionId, allocation.DebtorUserId);
+            // The same request sent twice is saved once
+            var saved = await _repo.GetSettlementAsync(id);
+            if (saved is not null)
+            {
+                if (saved.GroupId != dto.GroupId || saved.PayerUserId != dto.PayerUserId
+                    || saved.PayeeUserId != dto.PayeeUserId || saved.Amount != dto.Amount)
+                    throw new ValidationException("This payment was already recorded with other details.");
 
-            var remainingOwed = transactionMember.AmountOwed - alreadySettled;
-            if (allocation.AllocatedAmount > remainingOwed)
-                throw new ValidationException(
-                    $"Allocated amount ({allocation.AllocatedAmount}) exceeds remaining amount owed ({remainingOwed}) for user {allocation.DebtorUserId} in transaction {allocation.TransactionId}.");
-        }
+                return ToDto(saved);
+            }
 
-        // Create the settlement
-        var settlement = new Settlement
-        {
-            GroupId = dto.GroupId,
-            PayerUserId = dto.PayerUserId,
-            PayeeUserId = dto.PayeeUserId,
-            Amount = dto.Amount,
-            Currency = dto.Currency,
-            note = dto.Note,
-            CreatedAt = DateTime.UtcNow
-        };
+            // Validate currency matches group's default currency
+            if (dto.Currency != group.DefaultCurrency)
+                throw new ValidationException($"Settlement currency must match group's default currency ({group.DefaultCurrency}).");
 
-        await _repo.AddSettlementAsync(settlement);
-        await _repo.SaveChangesAsync();
+            // Validate amount
+            if (!MoneyRules.IsValidAmount(dto.Amount))
+                throw new ValidationException("The amount must be more than zero, with at most two decimals.");
 
-        // Create allocation records
-        var allocations = dto.Allocations.Select(allocation => new SettlementAllocation
-        {
-            SettlementId = settlement.Id,
-            TransactionId = allocation.TransactionId,
-            DebtorUserId = allocation.DebtorUserId,
-            AllocatedAmount = allocation.AllocatedAmount
-        }).ToList();
+            var balances = await _ledger.GetBalancesAsync(dto.GroupId);
 
-        await _repo.AddSettlementAllocationsAsync(allocations);
-        await _repo.SaveChangesAsync();
+            if (balances.Of(dto.PayerUserId).Balance >= 0)
+                throw new ValidationException("The person paying does not owe anything in this group.");
 
-        return new SettlementResponseDto(
-            settlement.Id,
-            settlement.GroupId,
-            settlement.PayerUserId,
-            settlement.PayeeUserId,
-            settlement.Amount,
-            settlement.Currency,
-            settlement.CreatedAt,
-            settlement.note,
-            dto.Allocations
-        );
+            if (balances.Of(dto.PayeeUserId).Balance <= 0)
+                throw new ValidationException("The person receiving is not owed anything in this group.");
+
+            var most = balances.MostPayable(dto.PayerUserId, dto.PayeeUserId);
+            if (dto.Amount > most)
+                throw new ValidationException(FormattableString.Invariant($"This payment can be {most:0.00} at most."));
+
+            // Create the settlement
+            var settlement = new Settlement
+            {
+                Id = id,
+                GroupId = dto.GroupId,
+                PayerUserId = dto.PayerUserId,
+                PayeeUserId = dto.PayeeUserId,
+                Amount = dto.Amount,
+                Currency = dto.Currency,
+                note = dto.Note,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            await _repo.AddSettlementAsync(settlement);
+            await _repo.SaveChangesAsync();
+
+            return ToDto(settlement);
+        });
     }
 
     public async Task DeleteSettlementAsync(Guid userId, SettlementResponseDto settlement)
     {
-        var entity = await GetSettlementForMemberAsync(userId, settlement.Id);
+        var groupId = (await GetSettlementForMemberAsync(userId, settlement.Id)).GroupId;
 
-        // Authorization: only payer or payee can delete
-        if (userId != entity.PayerUserId && userId != entity.PayeeUserId)
-            throw new ValidationException("Only payer or payee can delete this settlement.");
+        await _ledger.ChangeAsync(groupId, async () =>
+        {
+            var entity = await GetSettlementForMemberAsync(userId, settlement.Id);
 
-        await _repo.RemoveSettlementAsync(entity);
-        await _repo.SaveChangesAsync();
+            // Authorization: only payer or payee can delete
+            if (userId != entity.PayerUserId && userId != entity.PayeeUserId)
+                throw new ValidationException("Only payer or payee can delete this settlement.");
+
+            // Someone who left would owe money again without knowing
+            var group = await _repo.GetGroupWithMembersAsync(groupId);
+            if (!group!.HasMember(entity.PayerUserId) || !group.HasMember(entity.PayeeUserId))
+                throw new ValidationException("This payment cannot be deleted, because one of the two people has left the group.");
+
+            await _repo.RemoveSettlementAsync(entity);
+            await _repo.SaveChangesAsync();
+        });
     }
 
     public async Task UpdateSettlementAsync(Guid userId, SettlementResponseDto settlement)
     {
         var entity = await GetSettlementForMemberAsync(userId, settlement.Id);
 
-        // Authorization: only payer can update
-        if (userId != entity.PayerUserId)
-            throw new ValidationException("Only the payer can update a settlement.");
+        // Authorization: either side can have recorded it, so either side can correct the note
+        if (userId != entity.PayerUserId && userId != entity.PayeeUserId)
+            throw new ValidationException("Only payer or payee can update this settlement.");
 
         // For now, allow updating the note only
         entity.note = settlement.Note;
@@ -153,26 +129,23 @@ public class SettlementService
 
         var settlements = await _repo.GetSettlementsByGroupIdAsync(groupId);
 
-        return settlements.Select(s => new SettlementResponseDto(
-            s.Id,
-            s.GroupId,
-            s.PayerUserId,
-            s.PayeeUserId,
-            s.Amount,
-            s.Currency,
-            s.CreatedAt,
-            s.note,
-            s.Allocations.Select(a => new SettlementAllocationDto(
-                a.TransactionId,
-                a.DebtorUserId,
-                a.AllocatedAmount
-            )).ToList()
-        )).ToList();
+        return settlements.Select(ToDto).ToList();
     }
+
+    private static SettlementResponseDto ToDto(Settlement s) => new(
+        s.Id,
+        s.GroupId,
+        s.PayerUserId,
+        s.PayeeUserId,
+        s.Amount,
+        s.Currency,
+        s.CreatedAt,
+        s.note
+    );
 
     private async Task<Settlement> GetSettlementForMemberAsync(Guid userId, Guid settlementId)
     {
-        var settlement = await _repo.GetSettlementWithAllocationsAsync(settlementId);
+        var settlement = await _repo.GetSettlementAsync(settlementId);
         var group = settlement is null ? null : await _repo.GetGroupWithMembersAsync(settlement.GroupId);
 
         if (settlement is null || group is null || !group.HasMember(userId))

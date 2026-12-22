@@ -26,7 +26,7 @@ public class TransactionAmountTests
         _group.Members.Add(new GroupMember { GroupId = _group.Id, UserId = _friend });
         _context.Groups.Add(_group);
         _context.SaveChanges();
-        _service = new TransactionService(new FakeTransactionRepository(_context));
+        _service = new TransactionService(new FakeTransactionRepository(_context), new FakeGroupLedger(_context));
     }
 
     private Task<TransactionResponseDto> CreateAsync(decimal total, List<TransactionMemberDto>? members) =>
