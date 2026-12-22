@@ -50,13 +50,11 @@ public class IdentityServiceTests
             Audience = "test",
             Secret = "super-secret-key-super-secret-key-super-secret-key",
             Expiry = TimeSpan.FromMinutes(15),
-            RefreshExpiry = TimeSpan.FromSeconds(1)
+            RefreshExpiry = TimeSpan.FromMinutes(-1) // already over, so there is no need to wait
         };
 
         var svc = AuthTestHelpers.CreateIdentityService(ctx, jwtOptions: options);
         var tokens = await svc.RegisterAsync(new RegisterDto("x@test.com", "X", "Secret123!", Currency.USD));
-
-        await Task.Delay(1200);
 
         var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => svc.RefreshTokenAsync(tokens.RefreshToken));
         Assert.Contains("Invalid", ex.Message, StringComparison.OrdinalIgnoreCase);
