@@ -62,6 +62,9 @@ public sealed class ApiFixture : IAsyncLifetime
             Directory.Delete(_keys, recursive: true);
     }
 
+    /// <summary>For a test with its own fixture. Never stop the shared database.</summary>
+    public Task StopDatabaseAsync() => _database.StopAsync();
+
     /// <summary>A client with its own address, so the limits of one test never touch another.</summary>
     public HttpClient NewVisitor()
     {
