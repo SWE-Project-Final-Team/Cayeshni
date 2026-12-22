@@ -33,7 +33,7 @@ public class ExceptionHandlingMiddlewareTests
 
         Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
         Assert.StartsWith("application/json", context.Response.ContentType);
-        Assert.Contains("Group with id", await ReadErrorAsync(context));
+        Assert.StartsWith("We couldn't find this group.", await ReadErrorAsync(context));
     }
 
     [Fact]

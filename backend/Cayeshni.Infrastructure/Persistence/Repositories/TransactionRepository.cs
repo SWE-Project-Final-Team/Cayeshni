@@ -20,11 +20,6 @@ public class TransactionRepository : ITransactionRepository
             .FirstOrDefaultAsync(g => g.Id == groupId);
     }
 
-    public async Task<bool> GroupExistsAsync(Guid groupId)
-    {
-        return await _db.Groups.AnyAsync(g => g.Id == groupId);
-    }
-
     public async Task AddTransactionAsync(Transaction transaction)
     {
         await _db.Transactions.AddAsync(transaction);
@@ -77,14 +72,6 @@ public class TransactionRepository : ITransactionRepository
     {
         _db.Transactions.Remove(transaction);
         return Task.CompletedTask;
-    }
-
-    public async Task<List<Guid>> GetGroupMemberIdsAsync(Guid groupId)
-    {
-        return await _db.GroupMembers
-            .Where(gm => gm.GroupId == groupId)
-            .Select(gm => gm.UserId)
-            .ToListAsync();
     }
 }
 

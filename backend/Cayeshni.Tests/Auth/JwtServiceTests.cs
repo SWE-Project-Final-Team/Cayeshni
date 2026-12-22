@@ -80,6 +80,21 @@ public class JwtServiceTests
         Assert.True(token.ValidTo >= before.AddDays(6).AddHours(23));
         Assert.True(token.ValidTo <= before.AddDays(7).AddHours(1));
     }
+
+    [Fact]
+    public void ValidateRefreshToken_AcceptsOnlyRefreshTokens()
+    {
+        var service = new JwtService(new JwtOptions
+        {
+            Issuer = "issuer-test",
+            Audience = "audience-test",
+            Secret = "super-secret-key-super-secret-key",
+            Expiry = TimeSpan.FromMinutes(15),
+            RefreshExpiry = TimeSpan.FromDays(7)
+        });
+        var userId = Guid.NewGuid();
+
+        Assert.Equal(userId, service.ValidateRefreshToken(service.GenerateRefreshToken(userId)));
+        Assert.Null(service.ValidateRefreshToken(service.GenerateAccessToken(userId, emailConfirmed: true)));
+    }
 }
-
-

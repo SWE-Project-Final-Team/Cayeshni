@@ -3,35 +3,35 @@
 
 feature:
   - head-branch:
-      - "feature/*"
+      - "^feature/"
 
 fix:
   - head-branch:
-      - "fix/*"
+      - "^fix/"
 
 chore:
   - head-branch:
-      - "chore/*"
+      - "^chore/"
 
 docs:
   - head-branch:
-      - "docs/*"
+      - "^docs/"
   - changed-files:
       - any-glob-to-any-file: "docs/**"
 
 refactor:
   - head-branch:
-      - "refactor/*"
+      - "^refactor/"
 
 test:
   - head-branch:
-      - "test/*"
+      - "^test/"
   - changed-files:
       - any-glob-to-any-file: "backend/Cayeshni.Tests/**"
 
 hotfix:
   - head-branch:
-      - "hotfix/*"
+      - "^hotfix/"
 
 frontend:
   - changed-files:

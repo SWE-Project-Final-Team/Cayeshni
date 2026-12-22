@@ -15,14 +15,17 @@ public class AuthController : ControllerBase
 {
     private readonly AuthService _authService;
     private readonly CookieService _cookieService;
+    private readonly AccountLimits _accountLimits;
 
-    public AuthController(AuthService authService, CookieService cookieService)
+    public AuthController(AuthService authService, CookieService cookieService, AccountLimits accountLimits)
     {
         _authService = authService;
         _cookieService = cookieService;
+        _accountLimits = accountLimits;
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.Register)]
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponseDto>> Register(RegisterDto registerDto)
     {
@@ -30,10 +33,14 @@ public class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.SignIn)]
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponseDto>> Login(LoginDto loginDto)
     {
-        return Ok(CreateAuthResponse(await _authService.LoginAsync(loginDto)));
+        _accountLimits.CountSignIn(loginDto.Email);
+        var tokens = await _authService.LoginAsync(loginDto);
+        _accountLimits.ClearSignIn(loginDto.Email);
+        return Ok(CreateAuthResponse(tokens));
     }
 
     [AllowAnonymous]
@@ -55,6 +62,7 @@ public class AuthController : ControllerBase
     }
 
     [Authorize]
+    [EnableRateLimiting(RateLimits.SignIn)]
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword(ChangePasswordDto dto)
     {
@@ -64,15 +72,17 @@ public class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
-    [EnableRateLimiting("resend")]
+    [EnableRateLimiting(RateLimits.Email)]
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordDto dto)
     {
+        _accountLimits.CountEmail(dto.Email);
         await _authService.ForgotPasswordAsync(dto.Email);
         return Ok(new { message = "If that email exists, a reset link has been sent." });
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.SignIn)]
     [HttpPost("reset-password")]
     public async Task<IActionResult> ResetPassword(ResetPasswordDto dto)
     {
@@ -81,6 +91,7 @@ public class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimits.SignIn)]
     [HttpPost("confirm-email")]
     public async Task<IActionResult> ConfirmEmail(ConfirmEmailDto dto)
     {
@@ -89,10 +100,11 @@ public class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
-    [EnableRateLimiting("resend")]
+    [EnableRateLimiting(RateLimits.Email)]
     [HttpPost("resend-confirmation")]
     public async Task<IActionResult> ResendConfirmation(ResendConfirmationDto dto)
     {
+        _accountLimits.CountEmail(dto.Email);
         await _authService.ResendConfirmationAsync(dto.Email);
         return Ok(new { message = "If that email is registered and unconfirmed, a new link has been sent." });
     }

@@ -58,7 +58,6 @@ public class UserService
             list.Add(new UserProfileSearchDto(
                 u.Id,
                 u.Name,
-                u.Email,
                 pictureUrl));
         }
 

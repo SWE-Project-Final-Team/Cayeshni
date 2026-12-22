@@ -10,6 +10,9 @@ namespace Cayeshni.Infrastructure.Services;
 
 public class JwtService : IJwtService
 {
+    private const string TokenUseClaim = "token_use";
+    private const string RefreshTokenUse = "refresh";
+
     private readonly JwtOptions _jwtOptions;
 
     public JwtService(JwtOptions jwtOptions)
@@ -46,7 +49,8 @@ public class JwtService : IJwtService
         var Claims = new[]
         {
             new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new Claim(TokenUseClaim, RefreshTokenUse)
         };
 
         var token = new JwtSecurityToken(
@@ -80,7 +84,13 @@ public class JwtService : IJwtService
                 ClockSkew = TimeSpan.Zero
             }, out var validated); // If validation fails, an exception will be thrown
 
-            return Guid.Parse(((JwtSecurityToken)validated).Subject); // Extract user ID from "sub" claim
+            var token = (JwtSecurityToken)validated;
+
+            // An access token is signed with the same key, but it must not renew a session
+            if (token.Claims.FirstOrDefault(c => c.Type == TokenUseClaim)?.Value != RefreshTokenUse)
+                return null;
+
+            return Guid.Parse(token.Subject); // Extract user ID from "sub" claim
         }
         catch
         {

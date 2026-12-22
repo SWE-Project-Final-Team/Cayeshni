@@ -95,6 +95,10 @@ public class FriendService
         var friendship = await _repo.FindFriendshipAsync(userA, userB)
             ?? throw new NotFoundException(nameof(Friendship), $"{userA},{userB}");
 
+        // Only the person who received a waiting request can accept it
+        if (friendship.Status != FriendshipStatus.Pending || friendship.SenderId == currentUserId)
+            throw new NotFoundException(nameof(Friendship), $"{userA},{userB}");
+
         friendship.Status = FriendshipStatus.Friends;
         friendship.UpdatedAt = DateTime.UtcNow;
 

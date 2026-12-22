@@ -179,7 +179,7 @@ public class TransactionServiceTests
         var dto = new CreateTransactionDto(groupId, 100m, Currency.USD, TransactionCategory.Food, null, null);
 
         // Act & Assert
-        await Assert.ThrowsAsync<ValidationException>(
+        await Assert.ThrowsAsync<NotFoundException>(
             () => service.CreateTransactionAsync(userId, dto)
         );
     }
@@ -249,7 +249,7 @@ public class TransactionServiceTests
         await service.CreateTransactionAsync(userId, trans2);
 
         // Act
-        var result = await service.GetGroupTransactionsAsync(groupId);
+        var result = await service.GetGroupTransactionsAsync(userId, groupId);
 
         // Assert
         Assert.Equal(2, result.Count);
@@ -302,7 +302,7 @@ public class TransactionServiceTests
         await context.SaveChangesAsync();
 
         // Act
-        var result = await service.GetTransactionWithBalancesAsync(transaction.Id);
+        var result = await service.GetTransactionWithBalancesAsync(userId, transaction.Id);
 
         // Assert
         Assert.Single(result.Members);
@@ -334,11 +334,9 @@ public class TransactionServiceTests
         );
         var transaction = await service.CreateTransactionAsync(userId, dto);
 
-        var otherUserId = Guid.NewGuid();
-
         // Act & Assert
         await Assert.ThrowsAsync<ValidationException>(
-            () => service.DeleteTransactionAsync(otherUserId, transaction.Id)
+            () => service.DeleteTransactionAsync(memberId, transaction.Id)
         );
     }
 
@@ -426,7 +424,7 @@ public class TransactionServiceTests
         await service.CreateTransactionAsync(userId, trans2Dto);
 
         // Act
-        var debts = await service.GetGroupDebtsAsync(groupId);
+        var debts = await service.GetGroupDebtsAsync(userId, groupId);
 
         // Assert
         var bobDebt = debts.First(d => d.UserId == bobId);
@@ -479,7 +477,7 @@ public class TransactionServiceTests
         await context.SaveChangesAsync();
 
         // Act
-        var debts = await service.GetGroupDebtsAsync(groupId);
+        var debts = await service.GetGroupDebtsAsync(userId, groupId);
 
         // Assert
         var bobDebt = debts.First(d => d.UserId == bobId);
