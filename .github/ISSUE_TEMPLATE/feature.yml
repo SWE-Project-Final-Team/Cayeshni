@@ -2,6 +2,10 @@ name: Feature request
 description: Propose a new feature
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Please leave out emails, invite links and real amounts.
+
   - type: textarea
     id: problem
     attributes:
@@ -16,6 +20,11 @@ body:
     validations:
       required: true
 
+  - type: textarea
+    id: done
+    attributes:
+      label: How do we know it is done?
+
   - type: dropdown
     id: area
     attributes:
@@ -26,5 +35,6 @@ body:
         - Database
         - DevOps
         - Other
+        - Not sure
     validations:
       required: true

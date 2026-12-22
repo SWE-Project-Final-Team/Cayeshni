@@ -2,11 +2,15 @@ name: Bug report
 description: Something is broken
 labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Please leave out emails, invite links and real amounts.
+
   - type: textarea
     id: description
     attributes:
       label: What happened?
-      placeholder: Describe the bug clearly
+      description: Add a screenshot if it helps.
     validations:
       required: true
 
@@ -32,4 +36,10 @@ body:
     id: environment
     attributes:
       label: Environment
-      placeholder: e.g. Chrome 124, Windows 11
+      placeholder: e.g. Chrome on Android, or Safari on iPhone
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Only if you know the cause or have an idea.
