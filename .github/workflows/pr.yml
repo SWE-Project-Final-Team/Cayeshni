@@ -57,24 +57,10 @@ jobs:
   backend-tests:
     name: Backend Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: [validate, changes]
 
     if: github.base_ref == 'main' || needs.changes.outputs.backend == 'true'
-
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: testuser
-          POSTGRES_PASSWORD: testpassword
-          POSTGRES_DB: cayeshni_test
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
 
     steps:
       - uses: actions/checkout@v6
@@ -90,13 +76,13 @@ jobs:
         run: dotnet build --no-restore --configuration Release
 
       - working-directory: backend
+        # The API tests start their own temporary PostgreSQL in Docker.
         run: dotnet test --no-build --configuration Release --verbosity normal
-        env:
-          ConnectionStrings__DefaultConnection: Host=localhost;Port=5432;Database=cayeshni_test;Username=testuser;Password=testpassword
 
   frontend-tests:
     name: Frontend Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: [validate, changes]
 
     if: github.base_ref == 'main' || needs.changes.outputs.frontend == 'true'
@@ -114,7 +100,17 @@ jobs:
         run: npm ci
 
       - working-directory: frontend
+        run: npm run typecheck
+
+      # Fails on new problems only. The old ones are listed in eslint-suppressions.json.
+      - working-directory: frontend
+        run: npm run lint
+
+      - working-directory: frontend
         run: npm test -- --run
+
+      - working-directory: frontend
+        run: npm run build
 
   final-status:
     name: Final Status
