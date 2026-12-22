@@ -1,0 +1,48 @@
+name: PR Rules
+
+# Separate from the tests, so editing a title does not run them again.
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  validate:
+    name: Validate PR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate branch rules
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          echo "Base: $BASE"
+          echo "Head: $HEAD"
+
+          if [[ "$BASE" == "develop" ]]; then
+            if [[ ! "$HEAD" =~ ^(feature|fix|chore|docs|refactor|test|hotfix)/ && "$HEAD" != "main" ]]; then
+              echo "❌ Invalid branch for develop"
+              exit 1
+            fi
+          fi
+
+          if [[ "$BASE" == "main" ]]; then
+            if [[ "$HEAD" != "develop" && ! "$HEAD" =~ ^hotfix/ ]]; then
+              echo "❌ Only develop or hotfix/* can merge into main"
+              exit 1
+            fi
+          fi
+
+          echo "✅ Branch rules passed"
+
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Validate commit messages
+        env:
+          BASE: ${{ github.base_ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/check-commits.sh "$RANGE"
