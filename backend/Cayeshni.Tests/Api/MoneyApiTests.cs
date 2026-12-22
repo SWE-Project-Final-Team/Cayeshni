@@ -1,4 +1,8 @@
 using System.Text.Json;
+using Cayeshni.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Cayeshni.Tests.Api;
 
@@ -147,6 +151,41 @@ public class MoneyApiTests
 
         Assert.Equal(0, (await ali.GetAsync("/api/settlements/" + trip.Group)).GetArrayLength());
         await AssertBalancesAsync(trip, 60, -30, -30);
+    }
+
+    /// <summary>The last guard, for when a mistake in the code gets past the services.</summary>
+    [Fact]
+    public async Task Database_RefusesWrongAmounts()
+    {
+        var trip = await NewTripAsync();
+        Assert.Equal(200, await trip.Bob.StatusAsync("POST", "/api/settlements",
+            trip.Payment(trip.Bob, trip.Ali, 10, (trip.Bob.Id, 10))));
+
+        using var scope = _api.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var expense = await db.Transactions.SingleAsync(t => t.Id == trip.Expense);
+        var share = await db.TransactionMembers.FirstAsync(m => m.TransactionId == trip.Expense);
+        var payment = await db.Settlements.SingleAsync(s => s.GroupId == trip.Group);
+        var part = await db.SettlementAllocations.SingleAsync(a => a.SettlementId == payment.Id);
+        var wrong = new (string Rule, Action Change)[]
+        {
+            ("CK_Transactions_TotalAmount_Positive", () => expense.TotalAmount = 0),
+            ("CK_TransactionMembers_AmountOwed_NotNegative", () => share.AmountOwed = -0.01m),
+            ("CK_Settlements_Amount_Positive", () => payment.Amount = 0),
+            ("CK_Settlements_DifferentPeople", () => payment.PayeeUserId = payment.PayerUserId),
+            ("CK_SettlementAllocations_AllocatedAmount_Positive", () => part.AllocatedAmount = 0),
+        };
+
+        foreach (var (rule, change) in wrong)
+        {
+            change();
+            var error = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            Assert.Equal(rule, Assert.IsType<PostgresException>(error.InnerException).ConstraintName);
+            foreach (var entry in db.ChangeTracker.Entries())
+                await entry.ReloadAsync();
+        }
+
+        await AssertBalancesAsync(trip, 50, -20, -30);
     }
 
     [Fact]

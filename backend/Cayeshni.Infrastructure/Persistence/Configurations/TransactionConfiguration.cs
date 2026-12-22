@@ -10,6 +10,8 @@ public class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
     {
         builder.HasKey(t => t.Id);
 
+        builder.ToTable(t => t.HasCheckConstraint("CK_Transactions_TotalAmount_Positive", "\"TotalAmount\" > 0"));
+
         builder.Property(t => t.GroupId)
             .IsRequired();
 

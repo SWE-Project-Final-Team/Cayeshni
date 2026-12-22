@@ -17,7 +17,7 @@ namespace Cayeshni.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.7")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63)
                 .HasAnnotation("Relational:Migrations:MigrationsHistoryTable", "__EFMigrationsHistory");
 
@@ -210,7 +210,12 @@ namespace Cayeshni.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PayerUserId", "PayeeUserId");
 
-                    b.ToTable("Settlements");
+                    b.ToTable("Settlements", t =>
+                        {
+                            t.HasCheckConstraint("CK_Settlements_Amount_Positive", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_Settlements_DifferentPeople", "\"PayerUserId\" <> \"PayeeUserId\"");
+                        });
                 });
 
             modelBuilder.Entity("Cayeshni.Domain.Entities.SettlementAllocation", b =>
@@ -235,7 +240,10 @@ namespace Cayeshni.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("TransactionId", "DebtorUserId");
 
-                    b.ToTable("SettlementAllocations");
+                    b.ToTable("SettlementAllocations", t =>
+                        {
+                            t.HasCheckConstraint("CK_SettlementAllocations_AllocatedAmount_Positive", "\"AllocatedAmount\" > 0");
+                        });
                 });
 
             modelBuilder.Entity("Cayeshni.Domain.Entities.Transaction", b =>
@@ -279,7 +287,10 @@ namespace Cayeshni.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PaidByUserId");
 
-                    b.ToTable("Transactions");
+                    b.ToTable("Transactions", t =>
+                        {
+                            t.HasCheckConstraint("CK_Transactions_TotalAmount_Positive", "\"TotalAmount\" > 0");
+                        });
                 });
 
             modelBuilder.Entity("Cayeshni.Domain.Entities.TransactionMember", b =>
@@ -297,7 +308,10 @@ namespace Cayeshni.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId");
 
-                    b.ToTable("TransactionMembers");
+                    b.ToTable("TransactionMembers", t =>
+                        {
+                            t.HasCheckConstraint("CK_TransactionMembers_AmountOwed_NotNegative", "\"AmountOwed\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Cayeshni.Infrastructure.Identity.AppUser", b =>
