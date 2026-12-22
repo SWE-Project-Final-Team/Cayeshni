@@ -1,3 +1,13 @@
+## [1.2.1](https://github.com/SWE-Project-Final-Team/Cayeshni/compare/v1.2.0...v1.2.1) (2026-12-22)
+
+### Bug Fixes
+
+* **auth:** add fair limits for sign-in and account emails ([2312e3c](https://github.com/SWE-Project-Final-Team/Cayeshni/commit/2312e3c0bb8e8821307c1c83c657b39fef87bb1b))
+* **friends:** improve friend requests and search ([16faef2](https://github.com/SWE-Project-Final-Team/Cayeshni/commit/16faef264f4fc11ab80f37838a5f36c2d803277a))
+* **groups:** tighten access and amount checks ([fd7b10c](https://github.com/SWE-Project-Final-Team/Cayeshni/commit/fd7b10cd070921d383180b663d1b4057d7a40eb6))
+* **profile:** check pictures before saving them ([1a48059](https://github.com/SWE-Project-Final-Team/Cayeshni/commit/1a48059267437fdbfc29eb1d2e0e7d3272ac6cf0))
+* **web:** add standard browser security headers ([54888b8](https://github.com/SWE-Project-Final-Team/Cayeshni/commit/54888b80baa802d41054eff1746fbec447239425))
+
 ## [1.2.0](https://github.com/SWE-Project-Final-Team/Cayeshni/compare/v1.1.0...v1.2.0) (2026-06-15)
 
 ### Features
