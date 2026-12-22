@@ -40,10 +40,13 @@ Then open a PR on GitHub. Fill in the PR template. Request at least 1 reviewer.
 Types:
   feat     → new feature          → triggers minor release
   fix      → bug fix              → triggers patch release
+  perf     → faster               → triggers patch release
+  revert   → undo a commit        → triggers patch release
   chore    → maintenance, deps    → no release
   docs     → documentation        → no release
   refactor → no behaviour change  → no release
   test     → tests only           → no release
+  ci       → GitHub checks        → no release
 
 Breaking change:
 add ! after type: feat!: change auth API  → triggers major release
@@ -57,6 +60,13 @@ chore(deps): update EF Core to 8.1
 docs: update API setup instructions
 test: add unit tests for TransactionService
 ```
+
+Only `feat`, `fix`, `perf` and `revert` appear in the release notes, so write those for the people who use the app. CI checks the types.
+
+**Pull request titles:** the title becomes a commit message too.
+
+- Squash and merge: write a semantic title.
+- Merge commit: write a plain title, such as `Release: ...`. A semantic one adds its own line to the release notes.
 
 ## PR rules
 

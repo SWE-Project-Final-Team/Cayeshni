@@ -24,13 +24,16 @@ module.exports = {
         preset: "conventionalcommits",
         presetConfig: {
           types: [
+            // Only what people who use the app would notice
             { type: "feat", section: "Features" },
             { type: "fix", section: "Bug Fixes" },
-            { type: "docs", section: "Documentation" },
-            { type: "refactor", section: "Refactoring" },
-            { type: "test", section: "Tests" },
-            { type: "chore", section: "Chores" },
-            { type: "ci", section: "CI/CD" }
+            { type: "perf", section: "Faster" },
+            { type: "revert", section: "Reverted" },
+            { type: "docs", hidden: true },
+            { type: "refactor", hidden: true },
+            { type: "test", hidden: true },
+            { type: "chore", hidden: true },
+            { type: "ci", hidden: true }
           ]
         }
       }
