@@ -156,8 +156,6 @@ public sealed class FakeTransactionRepository : ITransactionRepository
     public Task<Group?> GetGroupWithMembersAsync(Guid groupId)
         => _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == groupId);
 
-    public Task<bool> GroupExistsAsync(Guid groupId) => _db.Groups.AnyAsync(g => g.Id == groupId);
-
     public Task AddTransactionAsync(Transaction transaction)
     {
         _db.Transactions.Add(transaction);
@@ -189,9 +187,6 @@ public sealed class FakeTransactionRepository : ITransactionRepository
         _db.Transactions.Remove(transaction);
         return Task.CompletedTask;
     }
-
-    public Task<List<Guid>> GetGroupMemberIdsAsync(Guid groupId)
-        => _db.GroupMembers.Where(m => m.GroupId == groupId).Select(m => m.UserId).ToListAsync();
 }
 
 public sealed class FakeSettlementRepository : ISettlementRepository

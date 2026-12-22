@@ -5,7 +5,6 @@ namespace Cayeshni.Application.Features.Transactions;
 public interface ITransactionRepository
 {
     Task<Group?> GetGroupWithMembersAsync(Guid groupId);
-    Task<bool> GroupExistsAsync(Guid groupId);
     Task AddTransactionAsync(Transaction transaction);
     Task SaveChangesAsync();
     Task<List<Transaction>> GetTransactionsByGroupIdAsync(Guid groupId);
@@ -14,6 +13,5 @@ public interface ITransactionRepository
     Task<bool> TransactionHasSettlementsAsync(Guid transactionId);
     Task<List<TransactionMember>> GetTransactionMembersByTransactionIdsAsync(IEnumerable<Guid> transactionIds);
     Task RemoveTransactionAsync(Transaction transaction);
-    Task<List<Guid>> GetGroupMemberIdsAsync(Guid groupId);
 }
 

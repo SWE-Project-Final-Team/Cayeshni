@@ -1,3 +1,4 @@
+using Cayeshni.Application.Common;
 using Cayeshni.Application.Common.Exceptions;
 using Cayeshni.Application.Common.Interfaces;
 using Cayeshni.Domain.Entities;
@@ -76,11 +77,7 @@ public class GroupService
 
     public async Task<GroupDetailDto> GetGroupDetailAsync(Guid userId, Guid groupId)
     {
-        var group = await _groups.GetByIdWithMembersAsync(groupId)
-            ?? throw new NotFoundException(nameof(Group), groupId);
-
-        if (!group.Members.Any(m => m.UserId == userId))
-            throw new NotFoundException(nameof(Group), groupId);
+        var group = (await _groups.GetByIdWithMembersAsync(groupId)).RequireMember(groupId, userId);
 
         var memberIds = group.Members.Select(m => m.UserId).Distinct().ToList();
         var userRows = await _groups.GetUsersByIdsAsync(memberIds);
@@ -114,11 +111,9 @@ public class GroupService
 
     public async Task ExitGroupAsync(Guid userId, Guid groupId)
     {
-        var group = await _groups.GetByIdWithMembersAsync(groupId)
-            ?? throw new NotFoundException(nameof(Group), groupId);
+        var group = (await _groups.GetByIdWithMembersAsync(groupId)).RequireMember(groupId, userId);
 
-        var membership = group.Members.FirstOrDefault(m => m.UserId == userId)
-            ?? throw new Exception("Membership not found.");
+        var membership = group.Members.First(m => m.UserId == userId);
 
         _groups.RemoveGroupMember(membership);
 
@@ -153,8 +148,7 @@ public class GroupService
 
     public async Task DeleteGroupAsync(Guid userId, GroupResponseDto group)
     {
-        var entity = await _groups.GetByIdWithMembersAsync(group.Id)
-            ?? throw new NotFoundException(nameof(Group), group.Id);
+        var entity = (await _groups.GetByIdWithMembersAsync(group.Id)).RequireMember(group.Id, userId);
 
         if (entity.CreatedById != userId)
             throw new ValidationException("Only the group creator can delete this group.");
@@ -166,8 +160,7 @@ public class GroupService
 
     public async Task UpdateGroupAsync(Guid userId, GroupResponseDto group)
     {
-        var entity = await _groups.GetByIdWithMembersAsync(group.Id)
-            ?? throw new NotFoundException(nameof(Group), group.Id);
+        var entity = (await _groups.GetByIdWithMembersAsync(group.Id)).RequireMember(group.Id, userId);
 
         if (entity.CreatedById != userId)
             throw new ValidationException("Only the group creator can update this group.");
@@ -189,11 +182,7 @@ public class GroupService
         if (inviterId == friendUserId)
             throw new ValidationException("You cannot invite yourself.");
 
-        var group = await _groups.GetByIdWithMembersAsync(groupId)
-            ?? throw new NotFoundException(nameof(Group), groupId);
-
-        if (!group.Members.Any(m => m.UserId == inviterId))
-            throw new ValidationException("You are not a member of this group.");
+        var group = (await _groups.GetByIdWithMembersAsync(groupId)).RequireMember(groupId, inviterId);
 
         if (group.Members.Any(m => m.UserId == friendUserId))
             throw new ValidationException("That person is already in this group.");

@@ -110,8 +110,6 @@ public class SettlementServiceTests
         var service = new SettlementService(new FakeSettlementRepository(context));
         var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
-        var otherId = Guid.NewGuid();
-
         var dto = new CreateSettlementDto(
             groupId,
             userId2,
@@ -127,7 +125,7 @@ public class SettlementServiceTests
 
         // Act & Assert
         await Assert.ThrowsAsync<ValidationException>(
-            () => service.CreateSettlementAsync(otherId, dto)
+            () => service.CreateSettlementAsync(userId1, dto)
         );
     }
 
@@ -280,7 +278,7 @@ public class SettlementServiceTests
         var (_, _, groupId, _) = await SetupTestDataAsync(context);
         var outsider = Guid.NewGuid();
 
-        await Assert.ThrowsAsync<ValidationException>(
+        await Assert.ThrowsAsync<NotFoundException>(
             () => service.GetGroupSettlementsAsync(outsider, groupId));
     }
 
@@ -331,6 +329,8 @@ public class SettlementServiceTests
 
         var settlement = await service.CreateSettlementAsync(userId2, dto);
         var otherId = Guid.NewGuid();
+        context.GroupMembers.Add(new GroupMember { GroupId = groupId, UserId = otherId });
+        await context.SaveChangesAsync();
 
         // Act & Assert
         await Assert.ThrowsAsync<ValidationException>(
@@ -534,7 +534,7 @@ public class SettlementServiceTests
         await settlementService.CreateSettlementAsync(userId2, dto);
 
         // Act - get transaction details with balances
-        var result = await transactionService.GetTransactionWithBalancesAsync(transactionId);
+        var result = await transactionService.GetTransactionWithBalancesAsync(userId1, transactionId);
 
         // Assert
         Assert.Single(result.Members);

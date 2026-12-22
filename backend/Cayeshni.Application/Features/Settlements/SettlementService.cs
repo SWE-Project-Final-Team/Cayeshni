@@ -1,7 +1,7 @@
+using Cayeshni.Application.Common;
 using Cayeshni.Application.Common.Exceptions;
-using Cayeshni.Application.Common.Interfaces;
-using Cayeshni.Application.Features.Settlements;
 using Cayeshni.Domain.Entities;
+using Cayeshni.Domain.Utilities;
 
 namespace Cayeshni.Application.Features.Settlements;
 
@@ -16,17 +16,14 @@ public class SettlementService
 
     public async Task<SettlementResponseDto> CreateSettlementAsync(Guid userId, CreateSettlementDto dto)
     {
-        // Verify user is the payer (or has authority to create on behalf)
-        // This can be enhanced with authorization checks
+        var group = (await _repo.GetGroupWithMembersAsync(dto.GroupId))
+            .RequireMember(dto.GroupId, userId);
+
+        // People record only their own payments
         if (userId != dto.PayerUserId)
             throw new ValidationException("User can only create settlements as the payer.");
 
-        // Fetch the group to validate currency and membership
-        var group = await _repo.GetGroupWithMembersAsync(dto.GroupId)
-            ?? throw new NotFoundException(nameof(Group), dto.GroupId);
-
-        var memberIds = group.Members.Select(m => m.UserId).ToHashSet();
-        if (!memberIds.Contains(dto.PayerUserId) || !memberIds.Contains(dto.PayeeUserId))
+        if (!group.HasMember(dto.PayeeUserId))
             throw new ValidationException("Payer and payee must be members of the group.");
 
         if (dto.PayerUserId == dto.PayeeUserId)
@@ -35,6 +32,22 @@ public class SettlementService
         // Validate currency matches group's default currency
         if (dto.Currency != group.DefaultCurrency)
             throw new ValidationException($"Settlement currency must match group's default currency ({group.DefaultCurrency}).");
+
+        // Validate amounts
+        if (!MoneyRules.IsValidAmount(dto.Amount))
+            throw new ValidationException("The amount must be more than zero, with at most two decimals.");
+
+        if (dto.Allocations is null || dto.Allocations.Count == 0)
+            throw new ValidationException("Choose at least one expense to settle.");
+
+        if (dto.Allocations.Any(a => !MoneyRules.IsValidAmount(a.AllocatedAmount)))
+            throw new ValidationException("Each allocated amount must be more than zero, with at most two decimals.");
+
+        if (dto.Allocations.Any(a => a.DebtorUserId != dto.PayerUserId))
+            throw new ValidationException("A payment can only settle the payer's own shares.");
+
+        if (dto.Allocations.Select(a => a.TransactionId).Distinct().Count() != dto.Allocations.Count)
+            throw new ValidationException("Each expense can be listed only once.");
 
         // Validate that total amount equals sum of allocations
         var totalAllocated = dto.Allocations.Sum(a => a.AllocatedAmount);
@@ -51,6 +64,9 @@ public class SettlementService
 
             if (transaction.GroupId != dto.GroupId)
                 throw new ValidationException($"Transaction {allocation.TransactionId} does not belong to this group.");
+
+            if (transaction.PaidByUserId != dto.PayeeUserId)
+                throw new ValidationException("A payment can only settle expenses that the receiver paid for.");
 
             var transactionMember = transaction.TransactionMembers
                 .FirstOrDefault(tm => tm.UserId == allocation.DebtorUserId)
@@ -107,8 +123,7 @@ public class SettlementService
 
     public async Task DeleteSettlementAsync(Guid userId, SettlementResponseDto settlement)
     {
-        var entity = await _repo.GetSettlementWithAllocationsAsync(settlement.Id)
-            ?? throw new NotFoundException(nameof(Settlement), settlement.Id);
+        var entity = await GetSettlementForMemberAsync(userId, settlement.Id);
 
         // Authorization: only payer or payee can delete
         if (userId != entity.PayerUserId && userId != entity.PayeeUserId)
@@ -120,8 +135,7 @@ public class SettlementService
 
     public async Task UpdateSettlementAsync(Guid userId, SettlementResponseDto settlement)
     {
-        var entity = await _repo.GetSettlementWithAllocationsAsync(settlement.Id)
-            ?? throw new NotFoundException(nameof(Settlement), settlement.Id);
+        var entity = await GetSettlementForMemberAsync(userId, settlement.Id);
 
         // Authorization: only payer can update
         if (userId != entity.PayerUserId)
@@ -135,11 +149,7 @@ public class SettlementService
 
     public async Task<List<SettlementResponseDto>> GetGroupSettlementsAsync(Guid userId, Guid groupId)
     {
-        var group = await _repo.GetGroupWithMembersAsync(groupId)
-            ?? throw new NotFoundException(nameof(Group), groupId);
-
-        if (!group.Members.Any(m => m.UserId == userId))
-            throw new ValidationException("User is not a member of this group.");
+        (await _repo.GetGroupWithMembersAsync(groupId)).RequireMember(groupId, userId);
 
         var settlements = await _repo.GetSettlementsByGroupIdAsync(groupId);
 
@@ -158,6 +168,17 @@ public class SettlementService
                 a.AllocatedAmount
             )).ToList()
         )).ToList();
+    }
+
+    private async Task<Settlement> GetSettlementForMemberAsync(Guid userId, Guid settlementId)
+    {
+        var settlement = await _repo.GetSettlementWithAllocationsAsync(settlementId);
+        var group = settlement is null ? null : await _repo.GetGroupWithMembersAsync(settlement.GroupId);
+
+        if (settlement is null || group is null || !group.HasMember(userId))
+            throw new NotFoundException(nameof(Settlement), settlementId);
+
+        return settlement;
     }
 }
 

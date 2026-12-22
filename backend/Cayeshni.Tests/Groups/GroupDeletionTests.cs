@@ -45,6 +45,7 @@ public class GroupDeletionTests
         var nonCreatorId = Guid.NewGuid();
         var groupResult = await service.CreateGroupAsync(creatorId, new CreateGroupDto("Delete Test"));
         var groupDto = new GroupResponseDto(groupResult.Id, groupResult.Name, groupResult.InviteToken, groupResult.CreatedById, groupResult.DefaultCurrency);
+        await service.JoinGroupAsync(nonCreatorId, new JoinGroupDto(groupResult.InviteToken));
 
         // Act & Assert
         var exception = await Assert.ThrowsAsync<ValidationException>(
