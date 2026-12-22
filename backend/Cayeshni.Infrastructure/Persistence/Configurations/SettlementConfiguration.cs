@@ -10,6 +10,12 @@ public class SettlementConfiguration : IEntityTypeConfiguration<Settlement>
     {
         builder.HasKey(s => s.Id);
 
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_Settlements_Amount_Positive", "\"Amount\" > 0");
+            t.HasCheckConstraint("CK_Settlements_DifferentPeople", "\"PayerUserId\" <> \"PayeeUserId\"");
+        });
+
         builder.Property(s => s.GroupId)
             .IsRequired();
 
