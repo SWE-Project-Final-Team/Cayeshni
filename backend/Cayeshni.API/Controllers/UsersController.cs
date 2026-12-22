@@ -9,6 +9,8 @@ namespace Cayeshni.API.Controllers;
 [Route("api/users")]
 public class UsersController : ControllerBase
 {
+    private const int MaxPictureBytes = 5 * 1024 * 1024;
+
     private readonly UserService _userService;
 
     public UsersController(UserService userService)
@@ -46,10 +48,14 @@ public class UsersController : ControllerBase
 
     [Authorize]
     [HttpPost("me/picture")]
+    [RequestSizeLimit(MaxPictureBytes + 64 * 1024)] // the picture plus the form around it
     public async Task<ActionResult<UploadPictureResponseDto>> UploadPicture(IFormFile file)
     {
         if (file == null || file.Length == 0)
             return BadRequest(new { error = "File is empty." });
+
+        if (file.Length > MaxPictureBytes)
+            return BadRequest(new { error = "This picture is too large. The limit is 5 MB." });
 
         var allowed = new[] { "image/jpeg", "image/png", "image/webp" };
         if (!allowed.Contains(file.ContentType))

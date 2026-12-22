@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+using Cayeshni.Application.Common.Exceptions;
 using Cayeshni.Application.Common.Interfaces;
 using Cayeshni.Domain.Enums;
 using Cayeshni.Infrastructure.Persistence.Options;
