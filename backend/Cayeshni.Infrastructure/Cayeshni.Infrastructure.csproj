@@ -4,17 +4,21 @@
     <ProjectReference Include="..\Cayeshni.Application\Cayeshni.Application.csproj"/>
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.7"/>
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.7"/>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.7">
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16"/>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16"/>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.7"/>
-    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.1"/>
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.7"/>
-    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.18.0"/>
-    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.18.0"/>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16"/>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4"/>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16"/>
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0"/>
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0"/>
+    <!-- Not used directly. Keeps the version that Microsoft.IdentityModel.Tokens brings in up to date. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16"/>
+    <!-- 3.2 and later need a licence key for Release builds. The problems known in 3.1.12 are in TIFF files,
+         histogram effects and colour profile parsing. ProfileImageProcessor uses none of them. -->
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12"/>
     <PackageReference Include="CloudinaryDotNet" Version="1.29.1"/>
   </ItemGroup>
