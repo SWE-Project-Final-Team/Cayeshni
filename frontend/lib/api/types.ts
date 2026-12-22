@@ -141,6 +141,5 @@ export type PendingFriendRequestDto = {
 export type UserProfileSearchDto = {
   id: string;
   name: string;
-  email: string;
   profilePictureUrl: string | null;
 };

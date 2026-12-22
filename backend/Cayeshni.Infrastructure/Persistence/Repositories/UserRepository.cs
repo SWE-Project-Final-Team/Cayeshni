@@ -69,13 +69,14 @@ public class UserRepository : IUserRepository
             return Array.Empty<User>();
 
         // Case-insensitive substring match (Npgsql maps ILike to ILIKE).
-        // Term is bounded by the service; LIKE metacharacters in display names are rare.
-        var pattern = $"%{term}%";
+        // Escape the wildcards, so typing "%" does not match everybody.
+        var escaped = term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+        var pattern = $"%{escaped}%";
 
         return await _db.Users
             .AsNoTracking()
             .Where(u => u.Id != excludeUserId)
-            .Where(u => EF.Functions.ILike(u.Name, pattern))
+            .Where(u => EF.Functions.ILike(u.Name, pattern, "\\"))
             .OrderBy(u => u.Name)
             .ThenBy(u => u.Id)
             .Take(take)

@@ -393,9 +393,6 @@ function FriendsPageContent() {
                       <p className="font-body-md font-semibold text-on-surface">
                         {selectedUser.name}
                       </p>
-                      <p className="text-sm text-on-surface-variant truncate">
-                        {selectedUser.email}
-                      </p>
                     </div>
                     <button
                       type="button"
@@ -469,9 +466,6 @@ function FriendsPageContent() {
                                       <div className="min-w-0 flex-1">
                                         <p className="font-body-md font-semibold text-on-surface truncate">
                                           {u.name}
-                                        </p>
-                                        <p className="text-xs text-on-surface-variant truncate">
-                                          {u.email}
                                         </p>
                                       </div>
                                     </button>

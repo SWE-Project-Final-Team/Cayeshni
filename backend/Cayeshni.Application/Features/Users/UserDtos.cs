@@ -24,7 +24,6 @@ public record UploadPictureResponseDto(
 public record UserProfileSearchDto(
     Guid Id,
     string Name,
-    string Email,
     string? ProfilePictureUrl
 );
 
