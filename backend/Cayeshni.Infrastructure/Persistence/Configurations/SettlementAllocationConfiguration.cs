@@ -10,6 +10,8 @@ public class SettlementAllocationConfiguration : IEntityTypeConfiguration<Settle
     {
         builder.HasKey(sa => new { sa.SettlementId, sa.TransactionId, sa.DebtorUserId });
 
+        builder.ToTable(t => t.HasCheckConstraint("CK_SettlementAllocations_AllocatedAmount_Positive", "\"AllocatedAmount\" > 0"));
+
         builder.Property(sa => sa.AllocatedAmount)
             .HasColumnType("decimal(18,2)")
             .IsRequired();

@@ -10,6 +10,8 @@ public class TransactionMemberConfiguration : IEntityTypeConfiguration<Transacti
     {
         builder.HasKey(tm => new { tm.TransactionId, tm.UserId });
 
+        builder.ToTable(t => t.HasCheckConstraint("CK_TransactionMembers_AmountOwed_NotNegative", "\"AmountOwed\" >= 0"));
+
         builder.Property(tm => tm.AmountOwed)
             .HasColumnType("decimal(18,2)")
             .IsRequired();
