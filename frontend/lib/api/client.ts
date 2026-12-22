@@ -27,6 +27,7 @@ let refreshInFlight: Promise<string | null> | null = null;
 
 /**
  * Register the app refresh routine (e.g. POST /api/auth/refresh with cookies).
+ * It returns null when the session is over, and throws when the server can't be reached.
  * Set to `null` on unmount. Used by `apiJson` / `apiMultipartJson` on 401.
  */
 export function setAccessTokenRefreshHandler(

@@ -43,7 +43,7 @@ public sealed class ApiFixture : IAsyncLifetime
             .UseSetting("Jwt:Issuer", "tests")
             .UseSetting("Jwt:Audience", "tests")
             .UseSetting("Jwt:Expiry", "00:15:00")
-            .UseSetting("Jwt:RefreshExpiry", "7.00:00:00")
+            .UseSetting("Jwt:RefreshExpiry", "30.00:00:00")
             .UseSetting("Brevo:ApiKey", "none")
             .UseSetting("FileStorage:Provider", "Local")
             .UseSetting("DataProtection:KeysPath", _keys)

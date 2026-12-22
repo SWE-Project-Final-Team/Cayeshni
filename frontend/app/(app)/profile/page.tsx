@@ -11,6 +11,7 @@ import {
 import { ListboxSelect } from "@/components/listbox-select";
 import { CURRENCY_OPTIONS, currencyCode, currencyValueFromApi } from "@/lib/currency";
 import { useAuth } from "@/lib/auth/auth-context";
+import { shrinkPhoto } from "@/lib/shrink-photo";
 import type { UserProfile } from "@/lib/auth/auth-context";
 
 export default function ProfilePage() {
@@ -96,7 +97,7 @@ export default function ProfilePage() {
     setPending(true);
     try {
       const fd = new FormData();
-      fd.append("file", f);
+      fd.append("file", await shrinkPhoto(f));
       await apiMultipartJson<{ pictureUrl: string }>(
         "/api/users/me/picture",
         fd,

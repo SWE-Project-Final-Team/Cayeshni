@@ -8,10 +8,11 @@ public interface IIdentityService
     Task<TokenPairDto> RegisterAsync(RegisterDto dto);
     Task<TokenPairDto> LoginAsync(LoginDto dto);
     Task<TokenPairDto> RefreshTokenAsync(string refreshToken);
-    Task LogoutAsync();
+    Task LogoutAsync(string refreshToken);
+    Task LogoutAllAsync(Guid userId);
 
     // Password and email operations
-    Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto);
+    Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto, string? refreshToken);
     Task ForgotPasswordAsync(string email);
     Task ResetPasswordAsync(ResetPasswordDto dto);
     Task ConfirmEmailAsync(ConfirmEmailDto dto);
