@@ -12,8 +12,8 @@ export const CURRENCY_OPTIONS: { value: number; label: string }[] = [
   { value: 10, label: "CNY" },
 ];
 
-export function currencyCode(value: number): string {
-  const row = CURRENCY_OPTIONS.find((c) => c.value === value);
+export function currencyCode(value: number | string): string {
+  const row = CURRENCY_OPTIONS.find((c) => c.value === currencyValueFromApi(value));
   return row?.label.split(" ")[0] ?? String(value);
 }
 
@@ -45,7 +45,8 @@ export function currencyValueFromApi(v: string | number | undefined | null): num
 }
 
 /** Serialize `Currency` enum for JSON body (matches backend JsonStringEnumConverter). */
-export function currencyApiName(value: number): string {
-  const entry = Object.entries(currencyNameToValue).find(([, v]) => v === value);
+export function currencyApiName(value: number | string): string {
+  const number = currencyValueFromApi(value);
+  const entry = Object.entries(currencyNameToValue).find(([, v]) => v === number);
   return entry?.[0] ?? "USD";
 }

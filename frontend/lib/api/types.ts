@@ -3,7 +3,8 @@ export type GroupDto = {
   name: string;
   inviteToken: string;
   createdById: string;
-  defaultCurrency: number;
+  /** The API sends the name, e.g. `"EGP"`. */
+  defaultCurrency: string | number;
 };
 
 /** GET /api/groups/pending-invites */
@@ -32,7 +33,8 @@ export type GroupDetailDto = {
   name: string;
   inviteToken: string;
   createdById: string;
-  defaultCurrency: number;
+  /** The API sends the name, e.g. `"EGP"`. */
+  defaultCurrency: string | number;
   members: GroupMemberSummaryDto[];
 };
 
@@ -78,7 +80,7 @@ export type TransactionDto = {
   /** Display name of payer (`AppUser.Name`); use when not the current user. */
   paidByDisplayName: string;
   totalAmount: number;
-  currency: number;
+  currency: string | number;
   category: number;
   description: string | null;
   createdAt: string;

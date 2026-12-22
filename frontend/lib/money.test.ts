@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SettlementDto, TransactionDetailDto, TransactionDto } from "@/lib/api/types";
-import { CURRENCY_OPTIONS, currencyApiName, currencyValueFromApi } from "./currency";
+import { CURRENCY_OPTIONS, currencyApiName, currencyCode, currencyValueFromApi } from "./currency";
 import { computeMemberNetBalances, simplifyToTransferEdges } from "./group-net-balances";
 import { equalParts, toCents } from "./money-split";
 import { buildAllocationsFifo, maxSettleableTowardPayee } from "./settlements/build-allocations";
@@ -124,5 +124,10 @@ describe("currency", () => {
       expect(currencyValueFromApi(currencyApiName(value))).toBe(value);
     }
     expect(currencyApiName(3)).toBe("EGP");
+  });
+
+  it("accepts the names that the API sends", () => {
+    expect(currencyApiName("EGP")).toBe("EGP");
+    expect(currencyCode("EGP")).toBe("EGP");
   });
 });
