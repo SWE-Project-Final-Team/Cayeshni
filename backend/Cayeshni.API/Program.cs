@@ -54,6 +54,6 @@ app.UseRateLimiter();
 app.MapControllers();
 
 app.MapGet("/", () => "Cayeshni API");
-app.MapGet("/health", () => Results.Ok("healthy"));
+app.MapHealthEndpoints();
 
 app.Run();
