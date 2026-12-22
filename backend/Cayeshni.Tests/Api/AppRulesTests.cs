@@ -33,7 +33,7 @@ public class AppRulesTests
 
         Assert.Equal(
         [
-            "/", "/health",
+            "/", "/health", "/health/ready",
             "Auth.ConfirmEmail", "Auth.ForgotPassword", "Auth.Login", "Auth.Refresh",
             "Auth.Register", "Auth.ResendConfirmation", "Auth.ResetPassword"
         ], open);
