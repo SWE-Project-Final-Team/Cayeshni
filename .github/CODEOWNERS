@@ -1,11 +1,6 @@
-# Backend Team
-/backend/           @swe-project-final-team/backend
+# Paused while one person works on the project. Remove the "# " below to ask the teams for reviews again.
 
-# Frontend Team
-/frontend/          @swe-project-final-team/frontend
-
-# Documentation Team
-/docs/              @swe-project-final-team/docs
-
-# CI/CD Team
-/.github/workflows/ @swe-project-final-team/ci-cd
+# /backend/           @swe-project-final-team/backend
+# /frontend/          @swe-project-final-team/frontend
+# /docs/              @swe-project-final-team/docs
+# /.github/workflows/ @swe-project-final-team/ci-cd
