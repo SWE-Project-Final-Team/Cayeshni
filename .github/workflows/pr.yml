@@ -3,6 +3,7 @@ name: PR Validation
 on:
   pull_request:
     branches: [develop, main]
+    types: [opened, synchronize, reopened, edited] # edited, because the title is checked too
 
 jobs:
   validate:
@@ -11,10 +12,10 @@ jobs:
 
     steps:
       - name: Validate branch rules
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
         run: |
-          BASE="${{ github.base_ref }}"
-          HEAD="${{ github.head_ref }}"
-
           echo "Base: $BASE"
           echo "Head: $HEAD"
 
@@ -33,6 +34,17 @@ jobs:
           fi
 
           echo "✅ Branch rules passed"
+
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Validate commit messages
+        env:
+          BASE: ${{ github.base_ref }}
+          TITLE: ${{ github.event.pull_request.title }}
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/check-commits.sh "$RANGE"
 
   changes:
     name: Detect Changes
