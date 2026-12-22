@@ -78,7 +78,7 @@ You do not need to manually tag or version anything.
 
 ## Tests
 
-Run before pushing:
+Run before pushing. The backend tests need Docker, because they start their own temporary PostgreSQL:
 
 ```bash
 # Backend
@@ -87,7 +87,10 @@ dotnet test
 
 # Frontend
 cd frontend
+npm run typecheck
+npm run lint
 npm test -- --run
+npm run build
 ```
 
-CI runs both automatically on every PR.
+CI runs the same checks on every PR for the parts you changed, and runs all of them for a PR into `main`.

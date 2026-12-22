@@ -241,9 +241,11 @@ Signature: HMACSHA256(header + payload, secret_key)
 - **Refresh Invalidation**: All tokens cleared on password change
 
 ### Rate Limiting
-- **Forgot Password**: Limited per IP/email (prevent enumeration)
-- **Resend Confirmation**: Limited per email (prevent spam)
-- **Login**: Optional rate limiting on repeated failures
+All limits use a 10-minute window and answer with 429.
+
+- **Sign-in**: 10 tries per email address. A correct sign-in clears the count
+- **Forgot password and resend confirmation**: 5 per email address
+- **Per visitor**: a wider limit for sign-in, sign-up, account emails and joining a group
 
 ### Email Verification
 - **Confirmation Required**: Prevents fake emails
@@ -304,11 +306,7 @@ JwtSecret = "long-random-string-from-config"
 EmailConfirmationRequired = true
 RequireRefreshTokenRotation = true
 
-// Rate Limiting
-ForgotPasswordLimitPerHour = 3
-ResendConfirmationLimitPerHour = 5
-LoginAttemptsBeforeLockout = 5
-LockoutDurationMinutes = 15
+// Rate Limiting, see AccountLimits.cs and RateLimitingExtensions.cs
 ```
 
 ## Integration Points

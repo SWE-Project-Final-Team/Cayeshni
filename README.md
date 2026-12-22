@@ -124,7 +124,7 @@ Cayeshni is a secure full-stack platform for splitting expenses, managing group 
 ### Prerequisites
 
 - .NET SDK (net10.0)
-- Node.js 20+
+- Node.js 22.12+ (or 24)
 - Docker Desktop (recommended)
 - PostgreSQL (if running backend without Docker)
 
