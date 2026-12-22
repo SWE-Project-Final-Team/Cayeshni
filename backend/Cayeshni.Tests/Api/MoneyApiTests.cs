@@ -379,6 +379,75 @@ public class MoneyApiTests
         await AssertBalancesAsync(trip, 0, 0, 0);
     }
 
+    [Fact]
+    public async Task OpenBalances_BlockLeavingAndDeleting()
+    {
+        var trip = await NewTripAsync();
+        var (group, exit) = (await GroupBodyAsync(trip.Ali, trip.Group), $"/api/groups/exit?groupId={trip.Group}");
+
+        Assert.Equal(400, await trip.Ali.StatusAsync("POST", exit));
+        Assert.Equal(400, await trip.Bob.StatusAsync("POST", exit));
+        Assert.Equal(400, await trip.Ali.StatusAsync("DELETE", "/api/groups", group));
+
+        var (_, payment) = await trip.Bob.SendAsync("POST", "/api/settlements", trip.Payment(trip.Bob, trip.Ali, 30));
+        Assert.Equal(200, await trip.Bob.StatusAsync("POST", exit));
+
+        // Bob would get his debt back without knowing
+        Assert.Equal(400, await trip.Ali.StatusAsync("DELETE", "/api/settlements", payment));
+        Assert.Equal(400, await trip.Ali.StatusAsync("DELETE", "/api/transactions/" + trip.Expense));
+        Assert.Equal((30, -30), (await BalanceAsync(trip.Ali, trip.Group), await BalanceAsync(trip.Cat, trip.Group)));
+
+        Assert.Equal(200, await trip.Cat.StatusAsync("POST", "/api/settlements", trip.Payment(trip.Cat, trip.Ali, 30)));
+        Assert.Equal(200, await trip.Ali.StatusAsync("DELETE", "/api/groups", group));
+        Assert.Equal(404, await trip.Ali.StatusAsync("GET", "/api/groups/" + trip.Group));
+    }
+
+    [Fact]
+    public async Task LeavingWhileAnExpenseIsAdded_NeverLeavesADebtBehind()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            var (group, people) = await NewGroupAsync(2);
+            var (ali, bob) = (people[0], people[1]);
+
+            var answers = await Task.WhenAll(
+                ali.StatusAsync("POST", "/api/transactions", Expense(group, 10, (bob.Id, 10))),
+                bob.StatusAsync("POST", $"/api/groups/exit?groupId={group}"));
+
+            Assert.Equal([200, 400], answers.Order());
+        }
+    }
+
+    [Fact]
+    public async Task Currency_CanChangeOnlyBeforeTheFirstExpense()
+    {
+        var (group, people) = await NewGroupAsync(1);
+        var ali = people[0];
+
+        Assert.Equal(200, await ali.StatusAsync("PUT", "/api/groups", await GroupBodyAsync(ali, group, "Trip", "USD")));
+        Assert.Equal(200, await ali.StatusAsync("PUT", "/api/groups", await GroupBodyAsync(ali, group, "Trip", "EGP")));
+        Assert.Equal(200, await ali.StatusAsync("POST", "/api/transactions", Expense(group, 10, (ali.Id, 10))));
+
+        Assert.Equal(400, await ali.StatusAsync("PUT", "/api/groups", await GroupBodyAsync(ali, group, "Trip", "USD")));
+        Assert.Equal(200, await ali.StatusAsync("PUT", "/api/groups", await GroupBodyAsync(ali, group, " New name ")));
+
+        var details = await ali.GetAsync("/api/groups/" + group);
+        Assert.Equal(("New name", "EGP"), (details.GetProperty("name").GetString(), details.GetProperty("defaultCurrency").GetString()));
+    }
+
+    [Theory]
+    [InlineData("  ")]
+    [InlineData("ab")]
+    [InlineData(null)]
+    public async Task WrongGroupNames_AreRefused(string? name)
+    {
+        name ??= new string('a', 121);
+        var (group, people) = await NewGroupAsync(1);
+
+        Assert.Equal(400, await people[0].StatusAsync("PUT", "/api/groups", await GroupBodyAsync(people[0], group, name)));
+        Assert.Equal(400, await people[0].StatusAsync("POST", "/api/groups", new { name, defaultCurrency = "EGP" }));
+    }
+
     /// <summary>The test keeps its own cents, so it does not trust the formula it checks.</summary>
     [Fact]
     public async Task RandomExpensesAndPayments_AlwaysAddUp()

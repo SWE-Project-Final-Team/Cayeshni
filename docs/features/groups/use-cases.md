@@ -34,9 +34,9 @@ This diagram shows all user interactions with the group management system:
 - **Create Group**: Users can create new groups (auto-generates invite token)
 - **Join Group**: Users can join existing groups using an invite token
 - **View My Groups**: Users can retrieve all groups they're members of
-- **Exit Group**: Users can leave a group (triggers owner transfer if needed)
-- **Update Group**: Group creators can update group details
-- **Delete Group**: Only group creators can delete groups (removes all members)
+- **Exit Group**: Users can leave a group when their balance is zero (triggers owner transfer if needed)
+- **Update Group**: Group creators can update group details. The currency cannot change after the first expense
+- **Delete Group**: Only group creators can delete groups, when everyone is settled up (removes all members)
 
 The diagram also illustrates key relationships:
 - Invite tokens are generated on group creation and used for joining

@@ -40,6 +40,7 @@ sequenceDiagram
     User->>API: DELETE /api/settlements
     API->>Service: DeleteSettlementAsync(userId, settlement)
     Service->>DB: BEGIN, lock the group
+    Service->>Service: Check that both people are still in the group
     Service->>DB: Delete the payment
     Service->>DB: COMMIT
     API-->>User: 200 OK

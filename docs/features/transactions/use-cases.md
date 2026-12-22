@@ -18,6 +18,7 @@ A transaction is an expense that one member paid for the group.
 - The shares add up exactly to the total, including the share of the person who paid.
 - Amounts have at most two decimals. The total is more than zero, and a share is zero or more.
 - An expense can be deleted after people paid for it. The balances correct themselves, so the person who was paid back then owes that money.
+- An expense cannot be deleted after someone who shared it left the group.
 
 ## API endpoints
 

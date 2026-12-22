@@ -19,6 +19,7 @@ People outside the group get the same answer as for a group that does not exist.
 - The most that can be recorded is what the payer owes or what the receiver is owed, whichever is less.
 - The amount is more than zero, has at most two decimals and uses the currency of the group.
 - The two people do not need a common expense. See [how balances work](../../architecture/transaction-settlement-architecture.md).
+- A payment cannot be deleted after one of the two people left the group.
 
 ```mermaid
 graph TD

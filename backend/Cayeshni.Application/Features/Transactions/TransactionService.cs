@@ -127,6 +127,11 @@ public class TransactionService
             if (transaction.PaidByUserId != userId)
                 throw new ValidationException("Only the person who paid for this transaction can delete it.");
 
+            // Someone who left would owe or be owed money again without knowing
+            var group = await _repo.GetGroupWithMembersAsync(groupId);
+            if (transaction.TransactionMembers.Any(tm => tm.AmountOwed > 0 && !group!.HasMember(tm.UserId)))
+                throw new ValidationException("This expense cannot be deleted, because someone who shared it has left the group.");
+
             await _repo.RemoveTransactionAsync(transaction);
             await _repo.SaveChangesAsync();
         });

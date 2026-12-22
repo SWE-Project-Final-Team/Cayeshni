@@ -21,10 +21,7 @@ public class GroupService
 
     public async Task<GroupResponseDto> CreateGroupAsync(Guid userId, CreateGroupDto dto)
     {
-        var name = dto.Name.Trim();
-
-        if (string.IsNullOrWhiteSpace(name) || name.Length < 3)
-            throw new ValidationException("Group name must be at least 3 characters.");
+        var name = CleanName(dto.Name);
 
         var group = new Group
         {
@@ -134,27 +131,37 @@ public class GroupService
 
     public async Task ExitGroupAsync(Guid userId, Guid groupId)
     {
-        var group = (await _groups.GetByIdWithMembersAsync(groupId)).RequireMember(groupId, userId);
-
-        var membership = group.Members.First(m => m.UserId == userId);
-
-        _groups.RemoveGroupMember(membership);
-
-        if (group.Members.Count == 1)
+        await _ledger.ChangeAsync(groupId, async () =>
         {
-            _groups.RemoveGroup(group);
-        }
-        else if (group.CreatedById == userId)
-        {
-            var nextCreator = group.Members
-                .Where(m => m.UserId != userId)
-                .OrderBy(m => m.JoinedAt)
-                .First();
+            var group = (await _groups.GetByIdWithMembersAsync(groupId)).RequireMember(groupId, userId);
 
-            group.CreatedById = nextCreator.UserId;
-        }
+            var balance = (await _ledger.GetBalancesAsync(groupId)).Of(userId).Balance;
+            if (balance < 0)
+                throw new ValidationException("You still owe money in this group. Settle up before you leave.");
+            if (balance > 0)
+                throw new ValidationException("You are still owed money in this group. Settle up before you leave.");
 
-        await _groups.SaveChangesAsync();
+            var membership = group.Members.First(m => m.UserId == userId);
+            var isLastMember = group.Members.Count == 1;
+
+            _groups.RemoveGroupMember(membership);
+
+            if (isLastMember)
+            {
+                _groups.RemoveGroup(group);
+            }
+            else if (group.CreatedById == userId)
+            {
+                var nextCreator = group.Members
+                    .Where(m => m.UserId != userId)
+                    .OrderBy(m => m.JoinedAt)
+                    .First();
+
+                group.CreatedById = nextCreator.UserId;
+            }
+
+            await _groups.SaveChangesAsync();
+        });
     }
 
     public async Task<List<GroupResponseDto>> GetUserGroupsAsync(Guid userId)
@@ -171,26 +178,52 @@ public class GroupService
 
     public async Task DeleteGroupAsync(Guid userId, GroupResponseDto group)
     {
-        var entity = (await _groups.GetByIdWithMembersAsync(group.Id)).RequireMember(group.Id, userId);
+        await _ledger.ChangeAsync(group.Id, async () =>
+        {
+            var entity = (await _groups.GetByIdWithMembersAsync(group.Id)).RequireMember(group.Id, userId);
 
-        if (entity.CreatedById != userId)
-            throw new ValidationException("Only the group creator can delete this group.");
+            if (entity.CreatedById != userId)
+                throw new ValidationException("Only the group creator can delete this group.");
 
-        _groups.RemoveGroupMembers(entity.Members);
-        _groups.RemoveGroup(entity);
-        await _groups.SaveChangesAsync();
+            if (!(await _ledger.GetBalancesAsync(group.Id)).IsSettled)
+                throw new ValidationException("Everyone must be settled up before you can delete this group.");
+
+            _groups.RemoveGroupMembers(entity.Members);
+            _groups.RemoveGroup(entity);
+            await _groups.SaveChangesAsync();
+        });
     }
 
     public async Task UpdateGroupAsync(Guid userId, GroupResponseDto group)
     {
-        var entity = (await _groups.GetByIdWithMembersAsync(group.Id)).RequireMember(group.Id, userId);
+        await _ledger.ChangeAsync(group.Id, async () =>
+        {
+            var entity = (await _groups.GetByIdWithMembersAsync(group.Id)).RequireMember(group.Id, userId);
 
-        if (entity.CreatedById != userId)
-            throw new ValidationException("Only the group creator can update this group.");
+            if (entity.CreatedById != userId)
+                throw new ValidationException("Only the group creator can update this group.");
 
-        entity.Name = group.Name;
-        entity.DefaultCurrency = group.DefaultCurrency;
-        await _groups.SaveChangesAsync();
+            // The amounts would keep their number and get another value
+            if (group.DefaultCurrency != entity.DefaultCurrency && (await _ledger.GetBalancesAsync(group.Id)).HasRecords)
+                throw new ValidationException("The currency cannot change after the first expense.");
+
+            entity.Name = CleanName(group.Name);
+            entity.DefaultCurrency = group.DefaultCurrency;
+            await _groups.SaveChangesAsync();
+        });
+    }
+
+    private static string CleanName(string name)
+    {
+        name = name.Trim();
+
+        if (name.Length < 3)
+            throw new ValidationException("Group name must be at least 3 characters.");
+
+        if (name.Length > 120)
+            throw new ValidationException("Group name must be at most 120 characters.");
+
+        return name;
     }
 
     public async Task SendGroupInviteToFriendAsync(

@@ -99,6 +99,11 @@ public class SettlementService
             if (userId != entity.PayerUserId && userId != entity.PayeeUserId)
                 throw new ValidationException("Only payer or payee can delete this settlement.");
 
+            // Someone who left would owe money again without knowing
+            var group = await _repo.GetGroupWithMembersAsync(groupId);
+            if (!group!.HasMember(entity.PayerUserId) || !group.HasMember(entity.PayeeUserId))
+                throw new ValidationException("This payment cannot be deleted, because one of the two people has left the group.");
+
             await _repo.RemoveSettlementAsync(entity);
             await _repo.SaveChangesAsync();
         });

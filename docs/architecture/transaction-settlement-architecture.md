@@ -12,7 +12,7 @@ balance = paid - own shares + payments sent - payments received
 - Below zero: they owe the group.
 - The balances of a group always add up to zero.
 
-The formula exists only in `GroupBalances` (`Cayeshni.Domain/Utilities`). The dashboard, the group page and settlements all use it. The web app shows the numbers from the server and never calculates its own.
+The formula exists only in `GroupBalances` (`Cayeshni.Domain/Utilities`). The dashboard, the group page, settlements, leaving a group and deleting a group all use it. The web app shows the numbers from the server and never calculates its own.
 
 A payment changes the balances of two people. It is not tied to an expense, so an expense is never "paid" or "unpaid" by itself.
 
@@ -28,6 +28,7 @@ Example: Bob pays 100 for Ali, and Cat pays 100 for Bob. Bob is at zero, Ali owe
 
 - adding or deleting an expense
 - recording or deleting a payment
+- leaving, changing or deleting a group
 
 So checks and saves always see the latest numbers, also when two people do something at the same moment. Other groups are not affected.
 
