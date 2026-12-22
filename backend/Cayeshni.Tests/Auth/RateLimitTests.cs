@@ -132,6 +132,23 @@ public class RateLimitTests
         Assert.Equal(expected, RateLimitingExtensions.GetVisitor(context, setting));
     }
 
+    [Theory]
+    [InlineData("the secret", "the secret", "198.51.100.7")]
+    [InlineData("the secret", "a guess", "203.0.113.9")]
+    [InlineData("the secret", "", "203.0.113.9")]
+    [InlineData("", "", "203.0.113.9")]                    // no secret configured, so nobody is trusted
+    [InlineData(null, "the secret", "203.0.113.9")]
+    public void VisitorAddressFromTheWebApp_NeedsTheSecret(string? secret, string sent, string expected)
+    {
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Parse("10.0.0.1");
+        context.Request.Headers["X-Real-IP"] = "203.0.113.9";
+        context.Request.Headers["X-Visitor-Address"] = "198.51.100.7";
+        context.Request.Headers["X-Proxy-Secret"] = sent;
+
+        Assert.Equal(expected, RateLimitingExtensions.GetVisitor(context, "X-Real-IP", secret));
+    }
+
     [Fact]
     public void EveryPublicAuthEndpoint_HasALimit()
     {
@@ -141,7 +158,7 @@ public class RateLimitTests
             .Where(m => m.GetCustomAttribute<EnableRateLimitingAttribute>() is null)
             .Select(m => m.Name);
 
-        // Refresh needs a signed cookie, so there is nothing to guess.
-        Assert.Equal(["Refresh"], missing);
+        // Refresh needs a signed cookie and Logout only removes one, so there is nothing to guess.
+        Assert.Equal(["Refresh", "Logout"], missing);
     }
 }

@@ -53,7 +53,7 @@ public class AuthController : ControllerBase
         return Ok(CreateAuthResponse(await _authService.RefreshTokenAsync(refreshToken)));
     }
 
-    [Authorize]
+    [AllowAnonymous] // also works after the access token has ended
     [HttpPost("logout")]
     public IActionResult Logout()
     {

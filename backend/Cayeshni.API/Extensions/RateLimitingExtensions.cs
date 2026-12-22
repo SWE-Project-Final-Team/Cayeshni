@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.RateLimiting;
 using Cayeshni.API.Services;
 
@@ -22,11 +24,15 @@ public static class RateLimitingExtensions
     /// </summary>
     public const string ClientIpHeaderSetting = "RateLimiting:ClientIpHeader";
 
+    /// <summary>Setting with the secret that the web app adds when it forwards a request.</summary>
+    public const string ProxySecretSetting = "RateLimiting:ProxySecret";
+
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(10);
 
     public static IServiceCollection AddApiRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         var clientIpHeader = configuration[ClientIpHeaderSetting];
+        var proxySecret = configuration[ProxySecretSetting];
 
         services.AddSingleton<AccountLimits>();
 
@@ -54,7 +60,7 @@ public static class RateLimitingExtensions
 
             void AddLimit(string name, int permits) =>
                 options.AddPolicy(name, context => RateLimitPartition.GetFixedWindowLimiter(
-                    GetVisitor(context, clientIpHeader),
+                    GetVisitor(context, clientIpHeader, proxySecret),
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = permits,
@@ -66,9 +72,14 @@ public static class RateLimitingExtensions
         return services;
     }
 
-    public static string GetVisitor(HttpContext context, string? clientIpHeader)
+    public static string GetVisitor(HttpContext context, string? clientIpHeader, string? proxySecret = null)
     {
         var address = context.Connection.RemoteIpAddress;
+
+        // Forwarded requests all come from the web app, so it tells who the visitor is.
+        // Anyone can send that header, so it counts only together with the secret.
+        if (IsFromWebApp(context, proxySecret))
+            clientIpHeader = "X-Visitor-Address";
 
         if (!string.IsNullOrWhiteSpace(clientIpHeader) &&
             IPAddress.TryParse(context.Request.Headers[clientIpHeader].ToString(), out var fromProxy))
@@ -88,4 +99,10 @@ public static class RateLimitingExtensions
         Array.Clear(bytes, 8, 8);
         return new IPAddress(bytes).ToString();
     }
+
+    private static bool IsFromWebApp(HttpContext context, string? proxySecret) =>
+        !string.IsNullOrWhiteSpace(proxySecret) &&
+        CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(context.Request.Headers["X-Proxy-Secret"].ToString()),
+            Encoding.UTF8.GetBytes(proxySecret));
 }
