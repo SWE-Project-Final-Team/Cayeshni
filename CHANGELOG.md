@@ -1,3 +1,9 @@
+## [1.2.2](https://github.com/SWE-Project-Final-Team/Cayeshni/compare/v1.2.1...v1.2.2) (2026-12-22)
+
+### Bug Fixes
+
+* keep the app running when the database can't be reached ([#64](https://github.com/SWE-Project-Final-Team/Cayeshni/issues/64)) ([e69a4b4](https://github.com/SWE-Project-Final-Team/Cayeshni/commit/e69a4b48cd11a8247aeb5adec61b6833af2f009e))
+
 ## [1.2.1](https://github.com/SWE-Project-Final-Team/Cayeshni/compare/v1.2.0...v1.2.1) (2026-12-22)
 
 ### Bug Fixes
