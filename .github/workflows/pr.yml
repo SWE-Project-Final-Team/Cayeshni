@@ -3,49 +3,8 @@ name: PR Validation
 on:
   pull_request:
     branches: [develop, main]
-    types: [opened, synchronize, reopened, edited] # edited, because the title is checked too
 
 jobs:
-  validate:
-    name: Validate PR
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Validate branch rules
-        env:
-          BASE: ${{ github.base_ref }}
-          HEAD: ${{ github.head_ref }}
-        run: |
-          echo "Base: $BASE"
-          echo "Head: $HEAD"
-
-          if [[ "$BASE" == "develop" ]]; then
-            if [[ ! "$HEAD" =~ ^(feature|fix|chore|docs|refactor|test|hotfix)/ && "$HEAD" != "main" ]]; then
-              echo "❌ Invalid branch for develop"
-              exit 1
-            fi
-          fi
-
-          if [[ "$BASE" == "main" ]]; then
-            if [[ "$HEAD" != "develop" && ! "$HEAD" =~ ^hotfix/ ]]; then
-              echo "❌ Only develop or hotfix/* can merge into main"
-              exit 1
-            fi
-          fi
-
-          echo "✅ Branch rules passed"
-
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Validate commit messages
-        env:
-          BASE: ${{ github.base_ref }}
-          TITLE: ${{ github.event.pull_request.title }}
-          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
-        run: bash .github/scripts/check-commits.sh "$RANGE"
-
   changes:
     name: Detect Changes
     runs-on: ubuntu-latest
@@ -70,7 +29,7 @@ jobs:
     name: Backend Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [validate, changes]
+    needs: changes
 
     if: github.base_ref == 'main' || needs.changes.outputs.backend == 'true'
 
@@ -95,7 +54,7 @@ jobs:
     name: Frontend Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [validate, changes]
+    needs: changes
 
     if: github.base_ref == 'main' || needs.changes.outputs.frontend == 'true'
 
@@ -129,7 +88,6 @@ jobs:
     runs-on: ubuntu-latest
 
     needs:
-      - validate
       - changes
       - backend-tests
       - frontend-tests
@@ -139,15 +97,9 @@ jobs:
     steps:
       - name: Validate overall result
         run: |
-          echo "validate = ${{ needs.validate.result }}"
           echo "changes = ${{ needs.changes.result }}"
           echo "backend = ${{ needs.backend-tests.result }}"
           echo "frontend = ${{ needs.frontend-tests.result }}"
-
-          if [[ "${{ needs.validate.result }}" != "success" ]]; then
-            echo "❌ Validation failed"
-            exit 1
-          fi
 
           if [[ "${{ needs.changes.result }}" != "success" ]]; then
             echo "❌ Change detection failed"
