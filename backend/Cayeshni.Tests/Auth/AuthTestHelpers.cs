@@ -39,7 +39,7 @@ public static class AuthTestHelpers
         var store = new UserStore<AppUser, IdentityRole<Guid>, AppDbContext, Guid>(ctx);
         var provider = new ServiceCollection().BuildServiceProvider();
 
-        return new UserManager<AppUser>(
+        var manager = new UserManager<AppUser>(
             store,
             Options.Create(new IdentityOptions()),
             new PasswordHasher<AppUser>(),
@@ -49,6 +49,18 @@ public static class AuthTestHelpers
             new IdentityErrorDescriber(),
             provider,
             new Logger<UserManager<AppUser>>(new LoggerFactory()));
+        manager.RegisterTokenProvider(TokenOptions.DefaultProvider, new FixedTokenProvider());
+        return manager;
+    }
+
+    private sealed class FixedTokenProvider : IUserTwoFactorTokenProvider<AppUser>
+    {
+        public Task<string> GenerateAsync(string purpose, UserManager<AppUser> manager, AppUser user)
+            => Task.FromResult("good-token");
+        public Task<bool> ValidateAsync(string purpose, string token, UserManager<AppUser> manager, AppUser user)
+            => Task.FromResult(token == "good-token");
+        public Task<bool> CanGenerateTwoFactorTokenAsync(UserManager<AppUser> manager, AppUser user)
+            => Task.FromResult(false);
     }
 
     public static AppUser CreateUser(string email = "x@test.com", string name = "X")
@@ -66,7 +78,8 @@ public static class AuthTestHelpers
         var jwt = new JwtOptions { RefreshExpiry = TimeSpan.FromDays(7) };
         var controller = new AuthController(
             new AuthService(identityService),
-            new Cayeshni.API.Services.CookieService(jwt, new TestWebHostEnvironment()));
+            new Cayeshni.API.Services.CookieService(jwt, new TestWebHostEnvironment()),
+            new Cayeshni.API.Services.AccountLimits());
         controller.ControllerContext = CreateControllerContext();
         return controller;
     }

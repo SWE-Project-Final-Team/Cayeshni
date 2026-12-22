@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using Cayeshni.Application.Common.Exceptions;
 using Cayeshni.Application.Common.Interfaces;
@@ -11,6 +12,8 @@ namespace Cayeshni.Infrastructure.Identity;
 
 public class IdentityService : IIdentityService
 {
+    private const string InvalidLinkMessage = "This link is not valid or has expired. Request a new one.";
+
     private readonly UserManager<AppUser> _userManager;
     private readonly IJwtService _jwtService;
     private readonly IEmailService _emailService;
@@ -60,7 +63,7 @@ public class IdentityService : IIdentityService
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to send confirmation email to {Email}", appUser.Email);
+                _logger.LogWarning(ex, "Failed to send the confirmation email for user {UserId}", appUser.Id);
                 // Registration still succeeds as user can resend later
             }
         }
@@ -131,10 +134,13 @@ public class IdentityService : IIdentityService
     public async Task ResetPasswordAsync(ResetPasswordDto dto)
     {
         var user = await _userManager.FindByEmailAsync(dto.Email)
-            ?? throw new ValidationException("Invalid reset request.");
+            ?? throw new ValidationException(InvalidLinkMessage);
 
-        var token  = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(dto.Token));
-        var result = await _userManager.ResetPasswordAsync(user, token, dto.NewPassword);
+        var result = await _userManager.ResetPasswordAsync(user, DecodeLinkToken(dto.Token), dto.NewPassword);
+
+        // Same reply as for an unknown email, so the reply does not show who is registered
+        if (result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.InvalidToken)))
+            throw new ValidationException(InvalidLinkMessage);
 
         if (!result.Succeeded)
             throw new ValidationException(
@@ -147,16 +153,27 @@ public class IdentityService : IIdentityService
             return;
 
         var user = await _userManager.FindByIdAsync(dto.UserId)
-            ?? throw new ValidationException("Invalid confirmation request.");
+            ?? throw new ValidationException(InvalidLinkMessage);
 
         if (user.EmailConfirmed)
             return;
 
-        var token  = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(dto.Token));
-        var result = await _userManager.ConfirmEmailAsync(user, token);
+        var result = await _userManager.ConfirmEmailAsync(user, DecodeLinkToken(dto.Token));
 
         if (!result.Succeeded)
-            throw new ValidationException("Invalid or expired confirmation token.");
+            throw new ValidationException(InvalidLinkMessage);
+    }
+
+    private static string DecodeLinkToken(string token)
+    {
+        try
+        {
+            return Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(token));
+        }
+        catch (FormatException)
+        {
+            throw new ValidationException(InvalidLinkMessage);
+        }
     }
 
     public async Task ResendConfirmationAsync(string email)
@@ -171,8 +188,9 @@ public class IdentityService : IIdentityService
         if (user is null)
             return;
 
+        // Same silent reply as for an unknown email
         if (await _userManager.IsEmailConfirmedAsync(user))
-            throw new ValidationException("Email is already confirmed.");
+            return;
 
         await SendConfirmationEmailAsync(user);
     }
@@ -200,7 +218,7 @@ public class IdentityService : IIdentityService
         subject:  "Confirm your Cayeshni account",
         htmlBody: $"""
             <div style="font-family:sans-serif;max-width:480px;margin:auto;padding:32px">
-              <h2 style="color:#1a1a1a">Welcome to Cayeshni, {user.Name}!</h2>
+              <h2 style="color:#1a1a1a">Welcome to Cayeshni, {WebUtility.HtmlEncode(user.Name)}!</h2>
               <p style="color:#555">Click the button below to confirm your email address.</p>
               <a href="{resetUrl}"
                  style="display:inline-block;padding:12px 24px;background:#4f46e5;
@@ -225,7 +243,7 @@ public class IdentityService : IIdentityService
         var token = await _userManager.GeneratePasswordResetTokenAsync(user);
         var encodedToken = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
 
-        var resetUrl = $"{_frontendUrl}/reset-password?email={user.Email}&token={encodedToken}";
+        var resetUrl = $"{_frontendUrl}/reset-password?email={Uri.EscapeDataString(user.Email!)}&token={encodedToken}";
 
         await _emailService.SendAsync(
             to: user.Email!,

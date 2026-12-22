@@ -33,6 +33,10 @@ public sealed class ExceptionHandlingMiddleware
         {
             await WriteAsync(context, StatusCodes.Status400BadRequest, ex.Message);
         }
+        catch (TooManyRequestsException ex)
+        {
+            await WriteAsync(context, StatusCodes.Status429TooManyRequests, ex.Message, ex.RetryAfter);
+        }
         catch (ArgumentException ex)
         {
             await WriteAsync(context, StatusCodes.Status400BadRequest, ex.Message);
@@ -47,7 +51,7 @@ public sealed class ExceptionHandlingMiddleware
         }
     }
 
-    private Task WriteAsync(HttpContext context, int statusCode, string message)
+    private Task WriteAsync(HttpContext context, int statusCode, string message, TimeSpan? retryAfter = null)
     {
         if (context.Response.HasStarted)
             return Task.CompletedTask;
@@ -55,6 +59,8 @@ public sealed class ExceptionHandlingMiddleware
         context.Response.Clear();
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "application/json";
+        if (retryAfter is { } wait)
+            context.Response.Headers.RetryAfter = ((int)wait.TotalSeconds).ToString();
 
         return context.Response.WriteAsJsonAsync(new
         {

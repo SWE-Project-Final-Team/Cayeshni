@@ -138,6 +138,61 @@ public class IdentityServiceTests
         var ex = await Assert.ThrowsAsync<ValidationException>(() => svc.ResendConfirmationAsync("any@test.com"));
         Assert.Contains("Not enabled", ex.Message);
     }
+
+    [Fact]
+    public async Task ConfirmationEmail_ShowsTheNameAsText()
+    {
+        await using var ctx = AuthTestHelpers.CreateContext();
+        var email = new AuthTestHelpers.RecordingEmailService();
+        var svc = AuthTestHelpers.CreateIdentityService(ctx, requireEmailConfirmation: true, emailService: email);
+        ctx.Users.Add(NewUser("a@test.com", "<a href='https://bad.example'>Win</a>"));
+        await ctx.SaveChangesAsync();
+
+        await svc.ResendConfirmationAsync("a@test.com");
+
+        Assert.Equal(1, email.SendCount);
+        Assert.DoesNotContain("<a href='https://bad.example'>", email.LastHtmlBody);
+        Assert.Contains("&lt;a href=", email.LastHtmlBody);
+    }
+
+    [Fact]
+    public async Task ResendConfirmation_ForConfirmedAccount_RepliesLikeAnUnknownEmail()
+    {
+        await using var ctx = AuthTestHelpers.CreateContext();
+        var email = new AuthTestHelpers.RecordingEmailService();
+        var svc = AuthTestHelpers.CreateIdentityService(ctx, requireEmailConfirmation: true, emailService: email);
+        var user = NewUser("a@test.com", "Ali");
+        user.EmailConfirmed = true;
+        ctx.Users.Add(user);
+        await ctx.SaveChangesAsync();
+
+        await svc.ResendConfirmationAsync("a@test.com");
+        await svc.ResendConfirmationAsync("nobody@test.com");
+
+        Assert.Equal(0, email.SendCount);
+    }
+
+    [Theory]
+    [InlineData("a@test.com", "*")] // cannot be decoded, which was a server error before
+    [InlineData("a@test.com", "d3Jvbmc")]
+    [InlineData("nobody@test.com", "d3Jvbmc")]
+    public async Task ResetPassword_WithBadLink_RepliesTheSameForEveryEmail(string address, string token)
+    {
+        await using var ctx = AuthTestHelpers.CreateContext();
+        var svc = AuthTestHelpers.CreateIdentityService(ctx, requireEmailConfirmation: true);
+        ctx.Users.Add(NewUser("a@test.com", "Ali"));
+        await ctx.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<ValidationException>(
+            () => svc.ResetPasswordAsync(new ResetPasswordDto(address, token, "Secret123!")));
+
+        Assert.StartsWith("This link is not valid", ex.Message);
+    }
+
+    private static Cayeshni.Infrastructure.Identity.AppUser NewUser(string email, string name)
+    {
+        var user = AuthTestHelpers.CreateUser(email, name);
+        user.NormalizedEmail = email.ToUpperInvariant();
+        return user;
+    }
 }
-
-

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Cayeshni.API.Extensions;
+using Microsoft.AspNetCore.RateLimiting;
 using Cayeshni.Application.Features.Groups;
 
 namespace Cayeshni.API.Controllers;
@@ -45,6 +46,7 @@ public class GroupController : ControllerBase
         return Ok(result);
     }
 
+    [EnableRateLimiting(RateLimits.JoinGroup)]
     [HttpPost("join")]
     public async Task<ActionResult<GroupResponseDto>> JoinGroup(JoinGroupDto dto)
     {

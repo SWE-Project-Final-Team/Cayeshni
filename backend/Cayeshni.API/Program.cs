@@ -18,7 +18,7 @@ builder.Services.AddAuthenticationServices(builder.Configuration);
 // Register API services
 builder.Services.AddJsonApiServices();
 builder.Services.AddFrontendCors(builder.Configuration);
-builder.Services.AddApiRateLimiting();
+builder.Services.AddApiRateLimiting(builder.Configuration);
 builder.Services.AddApiDocumentation();
 
 var app = builder.Build();
