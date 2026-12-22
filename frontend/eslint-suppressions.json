@@ -16,7 +16,7 @@
   },
   "app/(app)/groups/[groupId]/page.tsx": {
     "react-hooks/set-state-in-effect": {
-      "count": 6
+      "count": 5
     }
   },
   "app/(app)/groups/page.tsx": {
@@ -39,7 +39,7 @@
   },
   "app/(app)/settlements/page.tsx": {
     "react-hooks/set-state-in-effect": {
-      "count": 3
+      "count": 2
     }
   },
   "app/(auth)/confirm-email/page.tsx": {

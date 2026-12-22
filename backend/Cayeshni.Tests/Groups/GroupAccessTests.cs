@@ -38,19 +38,19 @@ public class GroupAccessTests
         ["TransactionController.CreateTransaction"] = (s, caller) => s.Transactions.CreateTransactionAsync(caller,
             new CreateTransactionDto(s.Group.Id, 10m, Currency.EGP, Members: [new(s.Debtor, 10m)])),
         ["TransactionController.GetGroupTransactions"] = (s, caller) => s.Transactions.GetGroupTransactionsAsync(caller, s.Group.Id),
-        ["TransactionController.GetTransactionDetail"] = (s, caller) => s.Transactions.GetTransactionWithBalancesAsync(caller, s.TransactionId),
+        ["TransactionController.GetTransactionDetail"] = (s, caller) => s.Transactions.GetTransactionAsync(caller, s.TransactionId),
         ["TransactionController.DeleteTransaction"] = (s, caller) => s.Transactions.DeleteTransactionAsync(caller, s.TransactionId),
         ["TransactionController.UpdateTransaction"] = (s, caller) => s.Transactions.UpdateTransactionAsync(caller,
             new UpdateTransactionDto(s.TransactionId, "Changed")),
-        ["TransactionController.GetGroupDebts"] = (s, caller) => s.Transactions.GetGroupDebtsAsync(caller, s.Group.Id),
 
         ["SettlementController.CreateSettlement"] = (s, caller) => s.Settlements.CreateSettlementAsync(caller,
-            new CreateSettlementDto(s.Group.Id, caller, s.Payer, 10m, Currency.EGP, null, [new(s.TransactionId, caller, 10m)])),
+            new CreateSettlementDto(s.Group.Id, caller, s.Payer, 10m, Currency.EGP)),
         ["SettlementController.GetGroupSettlements"] = (s, caller) => s.Settlements.GetGroupSettlementsAsync(caller, s.Group.Id),
         ["SettlementController.DeleteSettlement"] = (s, caller) => s.Settlements.DeleteSettlementAsync(caller, s.Settlement),
         ["SettlementController.UpdateSettlement"] = (s, caller) => s.Settlements.UpdateSettlementAsync(caller, s.Settlement),
 
         ["GroupController.GetGroup"] = (s, caller) => s.Groups.GetGroupDetailAsync(caller, s.Group.Id),
+        ["GroupController.GetBalances"] = (s, caller) => s.Groups.GetGroupBalancesAsync(caller, s.Group.Id),
         ["GroupController.ExitGroup"] = (s, caller) => s.Groups.ExitGroupAsync(caller, s.Group.Id),
         ["GroupController.DeleteGroup"] = (s, caller) => s.Groups.DeleteGroupAsync(caller, s.GroupDto),
         ["GroupController.UpdateGroup"] = (s, caller) => s.Groups.UpdateGroupAsync(caller, s.GroupDto),
@@ -92,14 +92,14 @@ public class GroupAccessTests
         context.Groups.Add(group);
         await context.SaveChangesAsync();
 
-        var transactions = new TransactionService(new FakeTransactionRepository(context));
-        var settlements = new SettlementService(new FakeSettlementRepository(context));
-        var groups = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService());
+        var transactions = new TransactionService(new FakeTransactionRepository(context), new FakeGroupLedger(context));
+        var settlements = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
+        var groups = new GroupService(new FakeGroupRepository(context), new FakeFileStorageService(), new FakeGroupLedger(context));
 
         var expense = await transactions.CreateTransactionAsync(payer,
             new CreateTransactionDto(group.Id, 100m, Currency.EGP, Members: [new(debtor, 100m)]));
         var settlement = await settlements.CreateSettlementAsync(debtor,
-            new CreateSettlementDto(group.Id, debtor, payer, 40m, Currency.EGP, null, [new(expense.Id, debtor, 40m)]));
+            new CreateSettlementDto(group.Id, debtor, payer, 100m, Currency.EGP));
 
         return new Scenario(transactions, settlements, groups, payer, debtor, group, expense.Id, settlement);
     }
@@ -116,9 +116,9 @@ public class GroupAccessTests
     [Theory]
     [InlineData("TransactionController.GetGroupTransactions")]
     [InlineData("TransactionController.GetTransactionDetail")]
-    [InlineData("TransactionController.GetGroupDebts")]
     [InlineData("SettlementController.GetGroupSettlements")]
     [InlineData("GroupController.GetGroup")]
+    [InlineData("GroupController.GetBalances")]
     public async Task Member_CanRead(string endpoint)
     {
         var scenario = await CreateScenarioAsync();
@@ -134,7 +134,7 @@ public class GroupAccessTests
         await scenario.Groups.ExitGroupAsync(scenario.Debtor, scenario.Group.Id);
 
         await Assert.ThrowsAsync<NotFoundException>(
-            () => scenario.Transactions.GetTransactionWithBalancesAsync(scenario.Debtor, scenario.TransactionId));
+            () => scenario.Transactions.GetTransactionAsync(scenario.Debtor, scenario.TransactionId));
     }
 
     [Fact]
@@ -143,9 +143,9 @@ public class GroupAccessTests
         var scenario = await CreateScenarioAsync();
 
         var forOutsider = await Assert.ThrowsAsync<NotFoundException>(
-            () => scenario.Transactions.GetTransactionWithBalancesAsync(Guid.NewGuid(), scenario.TransactionId));
+            () => scenario.Transactions.GetTransactionAsync(Guid.NewGuid(), scenario.TransactionId));
         var forMissing = await Assert.ThrowsAsync<NotFoundException>(
-            () => scenario.Transactions.GetTransactionWithBalancesAsync(scenario.Payer, Guid.NewGuid()));
+            () => scenario.Transactions.GetTransactionAsync(scenario.Payer, Guid.NewGuid()));
 
         Assert.Equal(forMissing.Message, forOutsider.Message);
         Assert.DoesNotContain(scenario.TransactionId.ToString(), forOutsider.Message);

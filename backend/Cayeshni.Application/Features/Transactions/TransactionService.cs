@@ -1,5 +1,6 @@
 using Cayeshni.Application.Common;
 using Cayeshni.Application.Common.Exceptions;
+using Cayeshni.Application.Common.Interfaces;
 using Cayeshni.Domain.Entities;
 using Cayeshni.Domain.Utilities;
 
@@ -8,88 +9,89 @@ namespace Cayeshni.Application.Features.Transactions;
 public class TransactionService
 {
     private readonly ITransactionRepository _repo;
+    private readonly IGroupLedger _ledger;
 
-    public TransactionService(ITransactionRepository repo)
+    public TransactionService(ITransactionRepository repo, IGroupLedger ledger)
     {
         _repo = repo;
+        _ledger = ledger;
     }
 
     public async Task<TransactionResponseDto> CreateTransactionAsync(Guid userId, CreateTransactionDto dto)
     {
-        // Verify user is in the group
-        var group = (await _repo.GetGroupWithMembersAsync(dto.GroupId))
-            .RequireMember(dto.GroupId, userId);
+        var id = dto.Id ?? Guid.NewGuid();
 
-        // Validate currency matches group's default currency
-        if (dto.Currency != group.DefaultCurrency)
-            throw new ValidationException($"Transaction currency must match group's default currency ({group.DefaultCurrency}).");
-
-        // Validate amounts
-        if (!MoneyRules.IsValidAmount(dto.TotalAmount))
-            throw new ValidationException("The total must be more than zero, with at most two decimals.");
-
-        if (dto.Members is null || dto.Members.Count == 0)
-            throw new ValidationException("Choose at least one person to share this expense.");
-
-        if (dto.Members.Any(m => !MoneyRules.IsValidShare(m.AmountOwed)))
-            throw new ValidationException("Each share must be zero or more, with at most two decimals.");
-
-        // Validate members are in the group
-        var memberIds = dto.Members.Select(m => m.UserId).ToList();
-        if (memberIds.Distinct().Count() != memberIds.Count)
-            throw new ValidationException("Each person can be listed only once.");
-
-        var invalidMembers = memberIds.Where(id => !group.Members.Any(m => m.UserId == id)).ToList();
-        if (invalidMembers.Any())
-            throw new ValidationException($"The following users are not members of this group: {string.Join(", ", invalidMembers)}");
-
-        // Validate sum of splits equals total amount
-        var totalSplit = dto.Members.Sum(m => m.AmountOwed);
-        if (totalSplit != dto.TotalAmount)
-            throw new ValidationException($"Sum of member amounts ({totalSplit}) must equal total transaction amount ({dto.TotalAmount}).");
-
-        // Create the transaction
-        var transaction = new Transaction
+        return await _ledger.ChangeAsync(dto.GroupId, async () =>
         {
-            GroupId = dto.GroupId,
-            PaidByUserId = userId,
-            TotalAmount = dto.TotalAmount,
-            Currency = dto.Currency,
-            Category = dto.Category,
-            Description = dto.Description
-        };
+            // Verify user is in the group
+            var group = (await _repo.GetGroupWithMembersAsync(dto.GroupId))
+                .RequireMember(dto.GroupId, userId);
 
-        // Add transaction members
-        foreach (var member in dto.Members)
-        {
-            transaction.TransactionMembers.Add(new TransactionMember
+            // The same request sent twice is saved once
+            var saved = await _repo.GetTransactionWithIncludesAsync(id);
+            if (saved is not null)
             {
-                UserId = member.UserId,
-                AmountOwed = member.AmountOwed
-            });
-        }
+                if (saved.GroupId != dto.GroupId || saved.PaidByUserId != userId || saved.TotalAmount != dto.TotalAmount)
+                    throw new ValidationException("This expense was already added with other details.");
 
-        await _repo.AddTransactionAsync(transaction);
-        await _repo.SaveChangesAsync();
+                return await ToDtoAsync(saved);
+            }
 
-        var members = transaction.TransactionMembers
-            .Select(tm => new TransactionMemberDto(tm.UserId, tm.AmountOwed))
-            .ToList();
+            // Validate currency matches group's default currency
+            if (dto.Currency != group.DefaultCurrency)
+                throw new ValidationException($"Transaction currency must match group's default currency ({group.DefaultCurrency}).");
 
-        var payerName = await _repo.GetUserNameAsync(userId) ?? string.Empty;
+            // Validate amounts
+            if (!MoneyRules.IsValidAmount(dto.TotalAmount))
+                throw new ValidationException("The total must be more than zero, with at most two decimals.");
 
-        return new TransactionResponseDto(
-            transaction.Id,
-            transaction.GroupId,
-            transaction.PaidByUserId,
-            payerName,
-            transaction.TotalAmount,
-            transaction.Currency,
-            transaction.Category,
-            transaction.Description,
-            transaction.CreatedAt,
-            members
-        );
+            if (dto.Members is null || dto.Members.Count == 0)
+                throw new ValidationException("Choose at least one person to share this expense.");
+
+            if (dto.Members.Any(m => !MoneyRules.IsValidShare(m.AmountOwed)))
+                throw new ValidationException("Each share must be zero or more, with at most two decimals.");
+
+            // Validate members are in the group
+            var memberIds = dto.Members.Select(m => m.UserId).ToList();
+            if (memberIds.Distinct().Count() != memberIds.Count)
+                throw new ValidationException("Each person can be listed only once.");
+
+            var invalidMembers = memberIds.Where(id => !group.Members.Any(m => m.UserId == id)).ToList();
+            if (invalidMembers.Any())
+                throw new ValidationException($"The following users are not members of this group: {string.Join(", ", invalidMembers)}");
+
+            // Validate sum of splits equals total amount
+            var totalSplit = dto.Members.Sum(m => m.AmountOwed);
+            if (totalSplit != dto.TotalAmount)
+                throw new ValidationException($"Sum of member amounts ({totalSplit}) must equal total transaction amount ({dto.TotalAmount}).");
+
+            // Create the transaction
+            var transaction = new Transaction
+            {
+                Id = id,
+                GroupId = dto.GroupId,
+                PaidByUserId = userId,
+                TotalAmount = dto.TotalAmount,
+                Currency = dto.Currency,
+                Category = dto.Category,
+                Description = dto.Description
+            };
+
+            // Add transaction members
+            foreach (var member in dto.Members)
+            {
+                transaction.TransactionMembers.Add(new TransactionMember
+                {
+                    UserId = member.UserId,
+                    AmountOwed = member.AmountOwed
+                });
+            }
+
+            await _repo.AddTransactionAsync(transaction);
+            await _repo.SaveChangesAsync();
+
+            return await ToDtoAsync(transaction);
+        });
     }
 
     public async Task<List<TransactionResponseDto>> GetGroupTransactionsAsync(Guid userId, Guid groupId)
@@ -105,102 +107,29 @@ public class TransactionService
             payerNames[pid] = await _repo.GetUserNameAsync(pid) ?? string.Empty;
         }
 
-        return transactions.Select(t => new TransactionResponseDto(
-            t.Id,
-            t.GroupId,
-            t.PaidByUserId,
-            payerNames.GetValueOrDefault(t.PaidByUserId) ?? string.Empty,
-            t.TotalAmount,
-            t.Currency,
-            t.Category,
-            t.Description,
-            t.CreatedAt,
-            t.TransactionMembers.Select(tm => new TransactionMemberDto(tm.UserId, tm.AmountOwed)).ToList()
-        )).ToList();
+        return transactions.Select(t => ToDto(t, payerNames[t.PaidByUserId])).ToList();
     }
 
-    public async Task<TransactionDetailDto> GetTransactionWithBalancesAsync(Guid userId, Guid transactionId)
+    public async Task<TransactionResponseDto> GetTransactionAsync(Guid userId, Guid transactionId)
     {
-        var transaction = await GetTransactionForMemberAsync(userId, transactionId);
-
-        var membersWithBalance = new List<TransactionMemberBalanceDto>();
-
-        foreach (var member in transaction.TransactionMembers)
-        {
-            var settledAmount = transaction.Allocations
-                .Where(a => a.DebtorUserId == member.UserId)
-                .Sum(a => a.AllocatedAmount);
-
-            membersWithBalance.Add(new TransactionMemberBalanceDto(
-                member.UserId,
-                member.AmountOwed,
-                settledAmount,
-                member.AmountOwed - settledAmount
-            ));
-        }
-
-        return new TransactionDetailDto(
-            transaction.Id,
-            transaction.GroupId,
-            transaction.PaidByUserId,
-            transaction.TotalAmount,
-            transaction.Currency,
-            transaction.Category,
-            transaction.Description,
-            transaction.CreatedAt,
-            membersWithBalance
-        );
+        return await ToDtoAsync(await GetTransactionForMemberAsync(userId, transactionId));
     }
 
     public async Task DeleteTransactionAsync(Guid userId, Guid transactionId)
     {
-        var transaction = await GetTransactionForMemberAsync(userId, transactionId);
+        var groupId = (await GetTransactionForMemberAsync(userId, transactionId)).GroupId;
 
-        // Only the person who paid can delete
-        if (transaction.PaidByUserId != userId)
-            throw new ValidationException("Only the person who paid for this transaction can delete it.");
-
-        // Cannot delete if there are settlements
-        var hasSettlements = await _repo.TransactionHasSettlementsAsync(transactionId);
-
-        if (hasSettlements)
-            throw new ValidationException("Cannot delete transaction with existing settlements. Delete settlements first.");
-
-        await _repo.RemoveTransactionAsync(transaction);
-        await _repo.SaveChangesAsync();
-    }
-
-    public async Task<List<TransactionMemberBalanceDto>> GetGroupDebtsAsync(Guid userId, Guid groupId)
-    {
-        var group = (await _repo.GetGroupWithMembersAsync(groupId)).RequireMember(groupId, userId);
-
-        var groupMemberIds = group.Members.Select(m => m.UserId).ToList();
-
-        var debts = new Dictionary<Guid, (decimal owed, decimal settled)>();
-
-        // Initialize all members
-        foreach (var memberId in groupMemberIds)
+        await _ledger.ChangeAsync(groupId, async () =>
         {
-            debts[memberId] = (0, 0);
-        }
+            var transaction = await GetTransactionForMemberAsync(userId, transactionId);
 
-        // Sum all transaction amounts owed
-        var transactionMembers = await _repo.GetTransactionMembersByTransactionIdsAsync(
-            (await _repo.GetTransactionsByGroupIdAsync(groupId)).Select(t => t.Id));
+            // Only the person who paid can delete
+            if (transaction.PaidByUserId != userId)
+                throw new ValidationException("Only the person who paid for this transaction can delete it.");
 
-        foreach (var tm in transactionMembers)
-        {
-            var (owed, settled) = debts[tm.UserId];
-            var totalSettled = tm.Allocations.Sum(a => a.AllocatedAmount);
-            debts[tm.UserId] = (owed + tm.AmountOwed, settled + totalSettled);
-        }
-
-        return debts.Select(kvp => new TransactionMemberBalanceDto(
-            kvp.Key,
-            kvp.Value.owed,
-            kvp.Value.settled,
-            kvp.Value.owed - kvp.Value.settled
-        )).ToList();
+            await _repo.RemoveTransactionAsync(transaction);
+            await _repo.SaveChangesAsync();
+        });
     }
 
     public async Task<TransactionResponseDto> UpdateTransactionAsync(Guid userId, UpdateTransactionDto dto)
@@ -211,7 +140,7 @@ public class TransactionService
         if (transaction.PaidByUserId != userId)
             throw new ValidationException("Only the person who paid for this transaction can edit it.");
 
-        // For now we only allow updating description and category to avoid mutating amounts/splits when settlements exist
+        // For now we only allow updating description and category so the balances never change
         if (dto.Description is not null)
             transaction.Description = dto.Description;
 
@@ -220,25 +149,24 @@ public class TransactionService
 
         await _repo.SaveChangesAsync();
 
-        var members = transaction.TransactionMembers
-            .Select(tm => new TransactionMemberDto(tm.UserId, tm.AmountOwed))
-            .ToList();
-
-        var payerName = await _repo.GetUserNameAsync(transaction.PaidByUserId) ?? string.Empty;
-
-        return new TransactionResponseDto(
-            transaction.Id,
-            transaction.GroupId,
-            transaction.PaidByUserId,
-            payerName,
-            transaction.TotalAmount,
-            transaction.Currency,
-            transaction.Category,
-            transaction.Description,
-            transaction.CreatedAt,
-            members
-        );
+        return await ToDtoAsync(transaction);
     }
+
+    private async Task<TransactionResponseDto> ToDtoAsync(Transaction transaction) =>
+        ToDto(transaction, await _repo.GetUserNameAsync(transaction.PaidByUserId) ?? string.Empty);
+
+    private static TransactionResponseDto ToDto(Transaction t, string payerName) => new(
+        t.Id,
+        t.GroupId,
+        t.PaidByUserId,
+        payerName,
+        t.TotalAmount,
+        t.Currency,
+        t.Category,
+        t.Description,
+        t.CreatedAt,
+        t.TransactionMembers.Select(tm => new TransactionMemberDto(tm.UserId, tm.AmountOwed)).ToList()
+    );
 
     private async Task<Transaction> GetTransactionForMemberAsync(Guid userId, Guid transactionId)
     {

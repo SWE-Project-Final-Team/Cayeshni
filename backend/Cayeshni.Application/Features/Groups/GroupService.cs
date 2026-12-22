@@ -10,11 +10,13 @@ public class GroupService
 {
     private readonly IGroupRepository _groups;
     private readonly IFileStorageService _fileStorage;
+    private readonly IGroupLedger _ledger;
 
-    public GroupService(IGroupRepository groups, IFileStorageService fileStorage)
+    public GroupService(IGroupRepository groups, IFileStorageService fileStorage, IGroupLedger ledger)
     {
         _groups = groups;
         _fileStorage = fileStorage;
+        _ledger = ledger;
     }
 
     public async Task<GroupResponseDto> CreateGroupAsync(Guid userId, CreateGroupDto dto)
@@ -106,6 +108,27 @@ public class GroupService
             group.CreatedById,
             group.DefaultCurrency,
             members
+        );
+    }
+
+    /// <summary>Every member's balance with the numbers behind it, and the payments that would settle the group.</summary>
+    public async Task<GroupBalancesDto> GetGroupBalancesAsync(Guid userId, Guid groupId)
+    {
+        var group = (await _groups.GetByIdWithMembersAsync(groupId)).RequireMember(groupId, userId);
+        var balances = await _ledger.GetBalancesAsync(groupId);
+
+        return new GroupBalancesDto(
+            group.Id,
+            group.DefaultCurrency,
+            group.Members
+                .OrderBy(m => m.JoinedAt)
+                .ThenBy(m => m.UserId)
+                .Select(m => balances.Of(m.UserId))
+                .Select(p => new MemberBalanceDto(p.UserId, p.Paid, p.Share, p.Sent, p.Received, p.Balance))
+                .ToList(),
+            balances.SuggestPayments()
+                .Select(p => new SuggestedPaymentDto(p.PayerUserId, p.PayeeUserId, p.Amount))
+                .ToList()
         );
     }
 

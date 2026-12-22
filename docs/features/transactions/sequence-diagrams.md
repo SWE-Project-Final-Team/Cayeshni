@@ -1,124 +1,43 @@
-# Transaction Sequence Diagram
+# Transaction Sequence Diagrams
 
-## Creating a Transaction
-
-Shows the flow when a user creates an expense transaction with multiple members.
+## Adding an expense
 
 ```mermaid
 sequenceDiagram
-    actor User as User (Payer)
-    participant API as Transaction API
+    actor User as Person who paid
+    participant API as TransactionController
     participant Service as TransactionService
-    participant DB as AppDbContext
-    
+    participant DB as PostgreSQL
+
     User->>API: POST /api/transactions
-    Note over API: userId from JWT token
-    activate API
-    
     API->>Service: CreateTransactionAsync(userId, dto)
-    activate Service
-    
-    Service->>DB: Verify user is in group
-    DB-->>Service: ✓ Group found with user member
-    
-    Service->>DB: Verify all members in group
-    DB-->>Service: ✓ All members exist in group
-    
-    Note over Service: Validate currency matches group
-    Service->>Service: Assert dto.Currency == group.DefaultCurrency
-    
-    Note over Service: Validate member splits sum to total
-    Service->>Service: Assert Sum(members.amountOwed) == totalAmount
-    
-    Service->>DB: Create Transaction entity
-    Service->>DB: Create TransactionMember splits for each member
-    DB->>DB: Save all entities
-    
-    DB-->>Service: Transaction persisted ✓
-    Service->>Service: Map to TransactionResponseDto
-    
-    Service-->>API: TransactionResponseDto
-    deactivate Service
-    
-    API-->>User: 201 Created
-    deactivate API
-    
-    Note over User,DB: Transaction now tracks who owes what
+    Service->>DB: BEGIN, lock the group
+    Service->>DB: Load the group and its members
+    Service->>Service: Check the currency, people and amounts
+    Service->>Service: Check that the shares add up to the total
+    Service->>DB: Save the expense and its shares
+    Service->>DB: COMMIT
+    API-->>User: 200 OK with the expense
 ```
 
-## Getting Transaction with Balances
+The app can send its own `id` with the expense, so the same request sent twice is saved once.
 
-Shows how settled amounts are calculated when retrieving transaction details.
+## Reading the balances of a group
 
 ```mermaid
 sequenceDiagram
-    actor User
-    participant API as Transaction API
-    participant Service as TransactionService
-    participant DB as AppDbContext
-    
-    User->>API: GET /api/transactions/{transactionId}
-    activate API
-    
-    API->>Service: GetTransactionWithBalancesAsync(transactionId)
-    activate Service
-    
-    Service->>DB: Load Transaction with Members
-    DB-->>Service: Transaction entity + members
-    
-    Service->>DB: Query SettlementAllocations for this transaction
-    DB-->>Service: List of allocations
-    
-    Note over Service: For each member:<br/>totalOwed = TransactionMember.amountOwed<br/>settledAmount = SUM(allocations for this member)<br/>remainingOwed = totalOwed - settledAmount
-    
-    Service->>Service: Calculate balances
-    
-    Service->>Service: Map to TransactionDetailDto with balances
-    
-    Service-->>API: TransactionDetailDto
-    deactivate Service
-    
-    API-->>User: 200 OK with transaction detail
-    deactivate API
-```
+    actor User as Member
+    participant API as GroupController
+    participant Service as GroupService
+    participant Ledger as GroupLedger
+    participant DB as PostgreSQL
 
-## Getting Group Debts
-
-Shows aggregation across all transactions to get group-wide debt overview.
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant API as Transaction API
-    participant Service as TransactionService
-    participant DB as AppDbContext
-    
-    User->>API: GET /api/transactions/group/{groupId}/debts
-    activate API
-    
-    API->>Service: GetGroupDebtsAsync(groupId)
-    activate Service
-    
-    Service->>DB: Load all group members
-    DB-->>Service: List of members
-    
-    Service->>DB: For each member: Load all transactions where member owes
-    DB-->>Service: Transactions loaded
-    
-    Service->>DB: Load all SettlementAllocations for this group
-    DB-->>Service: Allocations loaded
-    
-    Note over Service: For each member:<br/>totalOwed = SUM(amounts owed in all transactions)<br/>settledAmount = SUM(all allocations to this member)<br/>remainingOwed = totalOwed - settledAmount
-    
-    Service->>Service: Aggregate across all transactions
-    
-    Service->>Service: Create GroupMemberDebtDto for each member
-    
-    Service-->>API: List of GroupMemberDebtDto
-    deactivate Service
-    
-    API-->>User: 200 OK with all debts
-    deactivate API
-    
-    Note over User: User can see all outstanding balances
+    User->>API: GET /api/groups/{groupId}/balances
+    API->>Service: GetGroupBalancesAsync(userId, groupId)
+    Service->>DB: Load the group, check that the user is a member
+    Service->>Ledger: GetBalancesAsync(groupId)
+    Ledger->>DB: Sum of paid, shares, sent and received per person
+    Ledger-->>Service: GroupBalances
+    Service->>Service: Suggest payments
+    API-->>User: 200 OK with balances and suggested payments
 ```

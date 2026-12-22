@@ -32,9 +32,9 @@ public class TransactionController : ControllerBase
     }
 
     [HttpGet("{transactionId}")]
-    public async Task<ActionResult<TransactionDetailDto>> GetTransactionDetail(Guid transactionId)
+    public async Task<ActionResult<TransactionResponseDto>> GetTransactionDetail(Guid transactionId)
     {
-        var result = await _transactionService.GetTransactionWithBalancesAsync(User.GetUserId(), transactionId);
+        var result = await _transactionService.GetTransactionAsync(User.GetUserId(), transactionId);
         return Ok(result);
     }
 
@@ -49,13 +49,6 @@ public class TransactionController : ControllerBase
     public async Task<ActionResult<TransactionResponseDto>> UpdateTransaction(UpdateTransactionDto dto)
     {
         var result = await _transactionService.UpdateTransactionAsync(User.GetUserId(), dto);
-        return Ok(result);
-    }
-
-    [HttpGet("group/{groupId}/debts")]
-    public async Task<ActionResult<List<TransactionMemberBalanceDto>>> GetGroupDebts(Guid groupId)
-    {
-        var result = await _transactionService.GetGroupDebtsAsync(User.GetUserId(), groupId);
         return Ok(result);
     }
 }

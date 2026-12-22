@@ -1,23 +1,15 @@
 "use client";
 
-import type { SettlementDto, TransactionDetailDto, TransactionDto } from "@/lib/api/types";
-import { owedAmountClass, oweAmountClass } from "@/lib/balance-tone";
-import { currencyCode, currencyValueFromApi } from "@/lib/currency";
+import type { TransactionDto } from "@/lib/api/types";
+import { currencyCode } from "@/lib/currency";
 
 type Roster = { userId: string; displayName: string }[];
 
 type Props = {
   listRow: TransactionDto | null;
-  detail: TransactionDetailDto | null;
-  detailLoading: boolean;
   roster: Roster;
   selfUserId?: string;
   categoryDisplay: string;
-  settlementsTouching: SettlementDto[];
-  /** When false, hide the per-member share/settled list (e.g. shown elsewhere in the hub). */
-  showPerMemberBalances?: boolean;
-  /** When false, hide settlements that touch this expense. */
-  showSettlementsTouching?: boolean;
 };
 
 function rosterName(roster: Roster, userId: string, selfId?: string): string {
@@ -27,14 +19,9 @@ function rosterName(roster: Roster, userId: string, selfId?: string): string {
 
 export function TransactionDetailPanel({
   listRow,
-  detail,
-  detailLoading,
   roster,
   selfUserId,
   categoryDisplay,
-  settlementsTouching,
-  showPerMemberBalances = true,
-  showSettlementsTouching = true,
 }: Props) {
   if (!listRow) {
     return (
@@ -43,16 +30,13 @@ export function TransactionDetailPanel({
           info
         </span>
         <p className="font-body-md text-on-surface-variant w-full max-w-none">
-          Select an expense from the list to see the full breakdown and settlements.
+          Select an expense from the list to see its details.
         </p>
       </div>
     );
   }
 
-  const cur = detail
-    ? currencyValueFromApi(detail.currency)
-    : listRow.currency;
-  const curLabel = currencyCode(cur);
+  const curLabel = currencyCode(listRow.currency);
   const payerName = rosterName(roster, listRow.paidByUserId, selfUserId);
 
   return (
@@ -67,10 +51,6 @@ export function TransactionDetailPanel({
       </div>
 
       <div className="p-lg space-y-md flex-1">
-      {detailLoading ? (
-        <p className="font-body-md text-on-surface-variant">Loading breakdown…</p>
-      ) : null}
-
       <dl className="space-y-sm font-body-md text-on-surface">
         <div className="flex justify-between gap-md">
           <dt className="text-on-surface-variant">Description</dt>
@@ -102,117 +82,6 @@ export function TransactionDetailPanel({
           </dd>
         </div>
       </dl>
-
-      {showPerMemberBalances ? (
-      <div>
-        <h4 className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider mb-sm">
-          Who owes what
-        </h4>
-        {detail?.members?.length ? (
-          <ul className="divide-y divide-outline-variant/50 border border-outline-variant/60 rounded-lg overflow-hidden">
-            {detail.members.map((m) => (
-              <li
-                key={m.userId}
-                className="px-md py-sm bg-surface flex flex-col gap-xs text-sm"
-              >
-                <div className="flex justify-between gap-md font-semibold text-on-surface">
-                  <span>{rosterName(roster, m.userId, selfUserId)}</span>
-                  <span className="tabular-nums text-on-surface-variant">
-                    Share{" "}
-                    <span className={`tabular-nums ${oweAmountClass(m.totalOwed)}`}>
-                      {curLabel} {m.totalOwed.toFixed(2)}
-                    </span>
-                  </span>
-                </div>
-                <div className="flex justify-between gap-md text-xs text-on-surface-variant tabular-nums">
-                  <span>
-                    Settled{" "}
-                    <span className={`tabular-nums ${owedAmountClass(m.settledAmount)}`}>
-                      {curLabel} {m.settledAmount.toFixed(2)}
-                    </span>
-                  </span>
-                  <span className="font-medium">
-                    Remaining{" "}
-                    <span className={`tabular-nums font-medium ${oweAmountClass(m.remainingOwed)}`}>
-                      {curLabel} {m.remainingOwed.toFixed(2)}
-                    </span>
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <ul className="divide-y divide-outline-variant/50 border border-outline-variant/60 rounded-lg overflow-hidden">
-            {listRow.members.map((m) => (
-              <li
-                key={m.userId}
-                className="px-md py-sm bg-surface flex justify-between gap-md text-sm font-medium text-on-surface"
-              >
-                <span>{rosterName(roster, m.userId, selfUserId)}</span>
-                <span className="tabular-nums text-on-surface-variant">
-                  <span className={`tabular-nums ${oweAmountClass(m.amountOwed)}`}>
-                    {curLabel} {m.amountOwed.toFixed(2)}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      ) : null}
-
-      {showSettlementsTouching && settlementsTouching.length > 0 ? (
-        <div>
-          <h4 className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider mb-sm">
-            Settlements touching this expense
-          </h4>
-          <ul className="space-y-sm">
-            {settlementsTouching.map((s) => {
-              const sc = currencyValueFromApi(s.currency);
-              const alloc = s.allocations.filter(
-                (a) => a.transactionId === listRow.id
-              );
-              return (
-                <li
-                  key={s.id}
-                  className="rounded-lg border border-outline-variant/70 bg-surface px-md py-sm text-sm"
-                >
-                  <p className="font-medium text-on-surface">
-                    {rosterName(roster, s.payerUserId, selfUserId)} →{" "}
-                    {rosterName(roster, s.payeeUserId, selfUserId)} ·{" "}
-                    <span className={`tabular-nums ${owedAmountClass(s.amount)}`}>
-                      {currencyCode(sc)} {s.amount.toFixed(2)}
-                    </span>
-                  </p>
-                  <p className="text-xs text-on-surface-variant mt-xs tabular-nums">
-                    {new Date(s.createdAt).toLocaleString(undefined, {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
-                    {alloc.length > 0 && (
-                      <span className="ml-sm">
-                        (this bill:{" "}
-                        {alloc.map((a, i) => (
-                          <span key={`${a.transactionId}-${a.debtorUserId}-${i}`} className={oweAmountClass(a.allocatedAmount)}>
-                            {currencyCode(sc)} {a.allocatedAmount.toFixed(2)}
-                            {i < alloc.length - 1 ? ", " : ""}
-                          </span>
-                        ))}
-                        )
-                      </span>
-                    )}
-                  </p>
-                  {s.note?.trim() ? (
-                    <p className="text-xs text-on-surface-variant mt-xs italic">
-                      {s.note}
-                    </p>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ) : null}
       </div>
     </div>
   );

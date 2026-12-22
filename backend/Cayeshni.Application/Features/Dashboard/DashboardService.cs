@@ -1,14 +1,16 @@
-using Cayeshni.Application.Features.Dashboard;
+using Cayeshni.Application.Common.Interfaces;
 
 namespace Cayeshni.Application.Features.Dashboard;
 
 public class DashboardService
 {
     private readonly IDashboardRepository _repo;
+    private readonly IGroupLedger _ledger;
 
-    public DashboardService(IDashboardRepository repo)
+    public DashboardService(IDashboardRepository repo, IGroupLedger ledger)
     {
         _repo = repo;
+        _ledger = ledger;
     }
 
     public async Task<IReadOnlyList<DashboardGroupBalanceDto>> GetGroupBalancesAsync(Guid userId)
@@ -20,63 +22,18 @@ public class DashboardService
 
         var groupIds = memberships.Select(m => m.GroupId).Distinct().ToList();
 
-        var membersByGroup = await _repo.GetMembersByGroupIdsAsync(groupIds);
+        var balances = await _ledger.GetBalancesAsync(groupIds);
 
-        var membersByGroupLookup = membersByGroup
-            .GroupBy(m => m.GroupId)
-            .ToDictionary(g => g.Key, g => g.Select(x => x.UserId).ToHashSet());
-
-        var transactions = await _repo.GetTransactionsByGroupIdsAsync(groupIds);
-
-        var settlements = await _repo.GetSettlementsByGroupIdsAsync(groupIds);
-
-        var list = new List<DashboardGroupBalanceDto>(memberships.Count);
-
-        foreach (var gm in memberships)
+        return memberships.Select(m =>
         {
-            var gid = gm.GroupId;
-            var group = gm.Group;
-            if (!membersByGroupLookup.TryGetValue(gid, out var memberIds))
-                memberIds = new HashSet<Guid>();
-
-            var balance = memberIds.ToDictionary(id => id, _ => 0m);
-
-            foreach (var tx in transactions.Where(t => t.GroupId == gid))
-            {
-                if (balance.ContainsKey(tx.PaidByUserId))
-                    balance[tx.PaidByUserId] += tx.TotalAmount;
-
-                foreach (var tm in tx.TransactionMembers)
-                {
-                    if (balance.ContainsKey(tm.UserId))
-                        balance[tm.UserId] -= tm.AmountOwed;
-                }
-            }
-
-            foreach (var s in settlements.Where(s => s.GroupId == gid))
-            {
-                // Payer = debtor who sends money; payee = creditor who receives.
-                // Transaction phase: creditor +total, debtors -amountOwed (debtors negative).
-                // Settlement moves money from debtor to creditor: debtor balance increases, creditor decreases.
-                if (balance.ContainsKey(s.PayerUserId))
-                    balance[s.PayerUserId] += s.Amount;
-                if (balance.ContainsKey(s.PayeeUserId))
-                    balance[s.PayeeUserId] -= s.Amount;
-            }
-
-            var net = balance.GetValueOrDefault(userId);
-            var youAreOwed = net > 0 ? net : 0;
-            var youOwe = net < 0 ? -net : 0;
-
-            list.Add(new DashboardGroupBalanceDto(
-                gid,
-                group.Name,
-                group.DefaultCurrency,
-                decimal.Round(youOwe, 2, MidpointRounding.AwayFromZero),
-                decimal.Round(youAreOwed, 2, MidpointRounding.AwayFromZero)));
-        }
-
-        return list;
+            var balance = balances[m.GroupId].Of(userId).Balance;
+            return new DashboardGroupBalanceDto(
+                m.GroupId,
+                m.Group.Name,
+                m.Group.DefaultCurrency,
+                YouOwe: Math.Max(0, -balance),
+                YouAreOwed: Math.Max(0, balance));
+        }).ToList();
     }
 
     public async Task<IReadOnlyList<DashboardActivityItemDto>> GetRecentActivityAsync(Guid userId, int limit = 20)

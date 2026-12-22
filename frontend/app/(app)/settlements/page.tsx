@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiJson } from "@/lib/api/client";
+import { createRequestIds } from "@/lib/api/request-id";
 import type {
+  GroupBalancesDto,
   GroupDetailDto,
   GroupDto,
   SettlementDto,
-  TransactionDetailDto,
-  TransactionDto,
 } from "@/lib/api/types";
 import { ListboxSelect } from "@/components/listbox-select";
 import ErrorBoundary from "@/components/error-boundary";
@@ -15,22 +15,14 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { owedAmountClass, oweAmountClass } from "@/lib/balance-tone";
 import { currencyApiName, currencyCode, currencyValueFromApi } from "@/lib/currency";
 import { useAuth } from "@/lib/auth/auth-context";
-import {
-  buildAllocationsFifo,
-  candidateTransactionIds,
-  maxSettleableTowardPayee,
-} from "@/lib/settlements/build-allocations";
-import {
-  computeMemberNetBalances,
-  simplifyToTransferEdges,
-} from "@/lib/group-net-balances";
+import { paymentChoices } from "@/lib/settlements/payment-choices";
 
 function displayName(
   members: { userId: string; displayName: string }[] | undefined,
   userId: string
 ): string {
   const m = members?.find((x) => x.userId === userId);
-  return m?.displayName ?? `${userId.slice(0, 8)}…`;
+  return m?.displayName ?? "Former member";
 }
 
 export default function SettlementsPage() {
@@ -44,17 +36,17 @@ export default function SettlementsPage() {
   const [groups, setGroups] = useState<GroupDto[]>([]);
   const [groupId, setGroupId] = useState("");
   const [detail, setDetail] = useState<GroupDetailDto | null>(null);
-  const [txs, setTxs] = useState<TransactionDto[]>([]);
+  const [balances, setBalances] = useState<GroupBalancesDto | null>(null);
   const [rows, setRows] = useState<SettlementDto[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
-  const [payeeUserId, setPayeeUserId] = useState("");
+  const [otherUserId, setOtherUserId] = useState("");
   const [amountStr, setAmountStr] = useState("");
   const [note, setNote] = useState("");
   const [formErr, setFormErr] = useState<string | null>(null);
   const [formPending, setFormPending] = useState(false);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [payeeDetails, setPayeeDetails] = useState<TransactionDetailDto[]>([]);
+  const [requestIds] = useState(() => createRequestIds());
+  const latestLoad = useRef(0);
 
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
@@ -64,10 +56,8 @@ export default function SettlementsPage() {
     null
   );
   const [deletePending, setDeletePending] = useState(false);
-  const [visibleAllocationsBySettlement, setVisibleAllocationsBySettlement] =
-    useState<Record<string, boolean>>({});
 
-  const payerId = profile?.id ?? "";
+  const selfId = profile?.id ?? "";
 
   useEffect(() => {
     if (accessToken && emailConfirmed) void loadProfile();
@@ -84,36 +74,39 @@ export default function SettlementsPage() {
     }
   }, [accessToken, emailConfirmed, apiErrorMessage]);
 
+  const clearGroupContext = useCallback(() => {
+    setDetail(null);
+    setBalances(null);
+    setRows([]);
+  }, []);
+
   const loadGroupContext = useCallback(async () => {
+    const load = ++latestLoad.current;
     if (!accessToken || !emailConfirmed || !groupId) {
-      setDetail(null);
-      setTxs([]);
-      setRows([]);
+      clearGroupContext();
       return;
     }
     setErr(null);
     try {
-      const [d, t, s] = await Promise.all([
+      const [d, b, s] = await Promise.all([
         apiJson<GroupDetailDto>(`/api/groups/${groupId}`, { accessToken }),
-        apiJson<TransactionDto[]>(`/api/transactions/group/${groupId}`, {
-          accessToken,
-        }),
+        apiJson<GroupBalancesDto>(`/api/groups/${groupId}/balances`, { accessToken }),
         apiJson<SettlementDto[]>(`/api/settlements/${groupId}`, { accessToken }),
       ]);
+      if (load !== latestLoad.current) return;
       setDetail(d);
-      setTxs(t);
+      setBalances(b);
       setRows(s);
-      setPayeeUserId("");
+      setOtherUserId("");
       setAmountStr("");
       setNote("");
       setFormErr(null);
     } catch (e) {
+      if (load !== latestLoad.current) return;
       setErr(apiErrorMessage(e));
-      setDetail(null);
-      setTxs([]);
-      setRows([]);
+      clearGroupContext();
     }
-  }, [accessToken, emailConfirmed, groupId, apiErrorMessage]);
+  }, [accessToken, emailConfirmed, groupId, apiErrorMessage, clearGroupContext]);
 
   const loadSettlementsOnly = useCallback(async () => {
     if (!accessToken || !emailConfirmed || !groupId) return;
@@ -135,157 +128,70 @@ export default function SettlementsPage() {
     void loadGroupContext();
   }, [loadGroupContext]);
 
-  useEffect(() => {
-    if (!accessToken || !emailConfirmed || !groupId || !payerId) {
-      setPayeeDetails([]);
-      setPreviewLoading(false);
-      return;
-    }
+  const own = balances?.members.find((m) => m.userId === selfId);
 
-    if (!payeeUserId || payeeUserId === payerId) {
-      setPayeeDetails([]);
-      setPreviewLoading(false);
-      return;
-    }
+  const { iPay, choices } = useMemo(
+    () => (balances ? paymentChoices(balances, selfId) : { iPay: false, choices: [] }),
+    [balances, selfId]
+  );
 
-    const ids = candidateTransactionIds(txs, payerId, payeeUserId);
-    if (ids.length === 0) {
-      setPayeeDetails([]);
-      setPreviewLoading(false);
-      return;
-    }
+  const ownSuggestions = useMemo(
+    () =>
+      (balances?.suggestedPayments ?? []).filter(
+        (p) => p.payerUserId === selfId || p.payeeUserId === selfId
+      ),
+    [balances, selfId]
+  );
 
-    let cancelled = false;
-    setPreviewLoading(true);
-    void (async () => {
-      try {
-        const details = await Promise.all(
-          ids.map((id: string) =>
-            apiJson<TransactionDetailDto>(`/api/transactions/${id}`, {
-              accessToken,
-            })
-          )
-        );
-        if (!cancelled) setPayeeDetails(details);
-      } catch (e) {
-        if (!cancelled) setFormErr(apiErrorMessage(e));
-      } finally {
-        if (!cancelled) setPreviewLoading(false);
-      }
-    })();
+  const maxAmount = choices.find((c) => c.userId === otherUserId)?.max ?? 0;
 
-    return () => {
-      cancelled = true;
-    };
-  }, [accessToken, emailConfirmed, groupId, payerId, payeeUserId, txs, apiErrorMessage]);
-
-  const owedToMemberById = useMemo(() => {
-    if (!detail) return new Map<string, number>();
-    const memberIdsOrdered = detail.members.map((m) => m.userId);
-    const netByMember = computeMemberNetBalances(memberIdsOrdered, txs, rows);
-    const transferEdges = simplifyToTransferEdges(netByMember);
-    const owed = new Map<string, number>();
-    for (const edge of transferEdges) {
-      if (edge.from === payerId) {
-        owed.set(edge.to, edge.amount);
-      }
-    }
-    return owed;
-  }, [detail, payerId, rows, txs]);
-
-  const balanceRows = useMemo(() => {
-    if (!detail) return [];
-    return (detail.members ?? [])
-      .filter((m) => m.userId !== payerId)
-      .map((m) => ({
-        userId: m.userId,
-        displayName: m.displayName,
-        remainingOwed: owedToMemberById.get(m.userId) ?? 0,
-      }))
-      .filter((row) => row.remainingOwed > 0.005)
-      .sort((a, b) => b.remainingOwed - a.remainingOwed);
-  }, [detail, payerId, owedToMemberById]);
-
-  const maxTowardPayee = useMemo(() => {
-    if (!payeeUserId || payeeUserId === payerId) return 0;
-    const remainingForThisPayee = owedToMemberById.get(payeeUserId) ?? 0;
-    const detailedRemaining = maxSettleableTowardPayee(payeeDetails, payerId);
-    return Math.min(remainingForThisPayee, detailedRemaining);
-  }, [owedToMemberById, payeeDetails, payerId, payeeUserId]);
-
-  const hasSelectedPayee = Boolean(payeeUserId && payeeUserId !== payerId);
-
-  const previewAllocations = useMemo(() => {
-    const n = Number.parseFloat(amountStr.replace(",", "."));
-    if (!Number.isFinite(n) || n <= 0 || !payerId || payeeDetails.length === 0)
-      return [];
-    return buildAllocationsFifo(payeeDetails, payerId, n);
-  }, [amountStr, payerId, payeeDetails]);
+  const money = (amount: number) =>
+    `${currencyCode(detail?.defaultCurrency ?? 0)} ${amount.toFixed(2)}`;
 
   const groupListboxOptions = useMemo(
     () => groups.map((g) => ({ value: g.id, label: g.name })),
     [groups]
   );
 
-  const payeeListboxOptions = useMemo(() => {
-    return (detail?.members ?? [])
-      .filter((m) => m.userId !== payerId)
-      .map((m) => ({
-        value: m.userId,
-        label: m.displayName,
-        description: (() => {
-          const owed = owedToMemberById.get(m.userId) ?? 0;
-          return owed > 0.005
-            ? `You still owe ${currencyCode(detail?.defaultCurrency ?? 0)} ${owed.toFixed(2)}`
-            : "No remaining balance";
-        })(),
-      }))
-        .filter((o) => (owedToMemberById.get(o.value) ?? 0) > 0.005)
-        .sort((a, b) => (owedToMemberById.get(b.value) ?? 0) - (owedToMemberById.get(a.value) ?? 0));
-  }, [detail?.members, detail?.defaultCurrency, owedToMemberById, payerId]);
+  const personOptions = choices.map((c) => ({
+    value: c.userId,
+    label: displayName(detail?.members, c.userId),
+    description: `${c.suggested ? "Suggested, up to" : "Up to"} ${money(c.max)}`,
+  }));
 
   async function submitSettlement(e: React.FormEvent) {
     e.preventDefault();
-    if (!accessToken || !payerId || !detail) return;
+    if (!accessToken || !selfId || !detail) return;
     setFormErr(null);
-    const payee = payeeUserId.trim();
-    if (!payee || payee === payerId) {
-      setFormErr("Choose another member as payee.");
+    if (!otherUserId) {
+      setFormErr(iPay ? "Choose who you paid." : "Choose who paid you.");
       return;
     }
     const amount = Number.parseFloat(amountStr.replace(",", "."));
     if (!Number.isFinite(amount) || amount <= 0) {
-      setFormErr("Enter a positive amount.");
+      setFormErr("Enter an amount greater than zero.");
       return;
     }
-    if (amount > maxTowardPayee + 0.005) {
-      setFormErr(
-        `Amount cannot exceed what you still owe this member on their shared expenses (${maxTowardPayee.toFixed(2)} ${currencyCode(detail.defaultCurrency)}).`
-      );
-      return;
-    }
-    const allocations = buildAllocationsFifo(payeeDetails, payerId, amount);
-    if (allocations.length === 0) {
-      setFormErr(
-        "No matching expenses to apply this payment to. Pick a payee you owe through a shared expense they paid for."
-      );
+    if (amount > maxAmount) {
+      setFormErr(`This payment can be ${money(maxAmount)} at most.`);
       return;
     }
     setFormPending(true);
     try {
+      const payment = {
+        groupId: detail.id,
+        payerUserId: iPay ? selfId : otherUserId,
+        payeeUserId: iPay ? otherUserId : selfId,
+        amount,
+        currency: currencyApiName(detail.defaultCurrency),
+        note: note.trim() || null,
+      };
       await apiJson("/api/settlements", {
         method: "POST",
         accessToken,
-        json: {
-          groupId: detail.id,
-          payerUserId: payerId,
-          payeeUserId: payee,
-          amount,
-          currency: currencyApiName(detail.defaultCurrency),
-          note: note.trim() || null,
-          allocations,
-        },
+        json: { id: requestIds.for(payment), ...payment },
       });
+      requestIds.done();
       setAmountStr("");
       setNote("");
       await loadGroupContext();
@@ -314,14 +220,13 @@ export default function SettlementsPage() {
           currency: s.currency,
           createdAt: s.createdAt,
           note: s.note,
-          allocations: s.allocations,
         },
       });
-      setSettlementToDelete(null);
       await loadGroupContext();
     } catch (e) {
       setErr(apiErrorMessage(e));
     } finally {
+      setSettlementToDelete(null);
       setDeletePending(false);
     }
   }
@@ -343,7 +248,6 @@ export default function SettlementsPage() {
           currency: s.currency,
           createdAt: s.createdAt,
           note: noteDraft.trim() || null,
-          allocations: s.allocations,
         },
       });
       setEditingNoteId(null);
@@ -355,6 +259,8 @@ export default function SettlementsPage() {
     }
   }
 
+  const waitingText = err ? "Could not load this group." : "Loading…";
+
   if (!emailConfirmed) {
     return (
       <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-lg font-body-md text-on-surface-variant">
@@ -363,7 +269,7 @@ export default function SettlementsPage() {
     );
   }
 
-  if (!payerId) {
+  if (!selfId) {
     return (
       <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-lg font-body-md text-on-surface-variant">
         Loading your account…
@@ -379,15 +285,19 @@ export default function SettlementsPage() {
           Settlements
         </h1>
         <p className="font-body-lg text-body-lg text-on-surface-variant mt-xs">
-          Record cash or external transfers against shared expenses. Allocations
-          apply to the oldest matching expenses first.
+          Record money that you paid or received in cash or by transfer. The balances of the
+          group decide who can pay whom.
         </p>
         <div className="mt-md flex flex-wrap gap-sm items-end">
           <div className="flex flex-col gap-xs min-w-[220px] max-w-full flex-1 sm:flex-initial sm:min-w-[260px]">
             <label className="font-label-sm text-on-surface-variant">Group</label>
             <ListboxSelect
               value={groupId}
-              onChange={setGroupId}
+              onChange={(id) => {
+                if (id === groupId) return;
+                clearGroupContext();
+                setGroupId(id);
+              }}
               options={groupListboxOptions}
               placeholder="Choose a group"
               emptyMessage="No groups yet — create one under Groups"
@@ -414,34 +324,68 @@ export default function SettlementsPage() {
           <div className="space-y-lg">
             <div className="bg-surface rounded-xl border border-outline-variant shadow-level-1 p-lg">
               <h2 className="font-headline-md text-headline-md text-primary mb-md">
-                Members you still owe
+                Your balance
               </h2>
-              {detail == null ? (
-                <p className="font-body-md text-on-surface-variant">Loading…</p>
-              ) : balanceRows.length === 0 ? (
-                <p className="font-body-md text-on-surface-variant">
-                  No members you currently owe.
-                </p>
+              {!own ? (
+                <p className="font-body-md text-on-surface-variant">{waitingText}</p>
               ) : (
-                <ul className="divide-y divide-outline-variant/40 max-h-80 overflow-y-auto tabular-nums">
-                  {balanceRows.map((b) => (
-                    <li
-                      key={b.userId}
-                      className="py-sm flex flex-wrap justify-between gap-sm text-sm"
-                    >
-                      <span className="text-on-surface font-medium">
-                        {b.displayName}
+                <>
+                  {own.balance === 0 ? (
+                    <p className="font-body-md text-on-surface">
+                      You are settled up in this group.
+                    </p>
+                  ) : (
+                    <p className="font-body-md text-on-surface">
+                      {iPay ? "You owe " : "You are owed "}
+                      <span
+                        className={`font-semibold tabular-nums ${
+                          iPay ? oweAmountClass(-own.balance) : owedAmountClass(own.balance)
+                        }`}
+                      >
+                        {money(Math.abs(own.balance))}
                       </span>
-                      <span className="text-on-surface-variant">
-                        Remaining owed:{" "}
-                        <span className={`font-medium tabular-nums ${oweAmountClass(b.remainingOwed)}`}>
-                          {b.remainingOwed.toFixed(2)}{" "}
-                          {currencyCode(detail.defaultCurrency)}
-                        </span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                    </p>
+                  )}
+                  <dl className="mt-sm space-y-xs text-sm text-on-surface-variant tabular-nums">
+                    {[
+                      ["Expenses you paid", own.paid],
+                      ["Your share of expenses", own.share],
+                      ["You paid back", own.sent],
+                      ["Paid back to you", own.received],
+                    ].map(([label, amount]) => (
+                      <div key={label} className="flex justify-between gap-sm">
+                        <dt>{label}</dt>
+                        <dd>{Number(amount).toFixed(2)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {ownSuggestions.length > 0 && (
+                    <div className="mt-md border-t border-outline-variant/40 pt-sm">
+                      <h3 className="font-label-sm text-label-sm text-on-surface-variant">
+                        Suggested payments
+                      </h3>
+                      <ul className="divide-y divide-outline-variant/40 max-h-80 overflow-y-auto tabular-nums">
+                        {ownSuggestions.map((p) => (
+                          <li
+                            key={`${p.payerUserId}-${p.payeeUserId}`}
+                            className="py-sm flex flex-wrap justify-between gap-sm text-sm"
+                          >
+                            <span className="text-on-surface font-medium">
+                              {iPay
+                                ? `You pay ${displayName(detail?.members, p.payeeUserId)}`
+                                : `${displayName(detail?.members, p.payerUserId)} pays you`}
+                            </span>
+                            <span
+                              className={`font-medium ${iPay ? oweAmountClass(p.amount) : owedAmountClass(p.amount)}`}
+                            >
+                              {money(p.amount)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -452,30 +396,28 @@ export default function SettlementsPage() {
               <h2 className="font-headline-md text-headline-md text-primary">
                 Record payment
               </h2>
-              <p className="font-body-md text-on-surface-variant text-sm">
-                Choose a member you still owe in this group. The payment will
-                apply to your oldest unsettled expenses with that person.
-              </p>
-              {detail == null ? (
-                <p className="text-sm text-on-surface-variant">Loading group…</p>
+              {detail == null || !own ? (
+                <p className="text-sm text-on-surface-variant">{waitingText}</p>
+              ) : choices.length === 0 ? (
+                <p className="text-sm text-on-surface-variant">
+                  Nothing to record. You are settled up in this group.
+                </p>
               ) : (
                 <>
+                  <p className="font-body-md text-on-surface-variant text-sm">
+                    {iPay
+                      ? "You can pay anyone who is owed money in this group."
+                      : "You can record a payment from anyone who owes money in this group."}
+                  </p>
                   <div>
                     <label className="block font-label-sm text-label-sm text-on-surface-variant mb-xs">
-                      Pay to
+                      {iPay ? "You paid" : "You received from"}
                     </label>
                     <ListboxSelect
-                      value={payeeUserId}
-                      onChange={setPayeeUserId}
-                      options={payeeListboxOptions}
-                      placeholder={
-                        previewLoading
-                          ? "Loading members…"
-                          : payeeListboxOptions.length === 0
-                            ? "No members you still owe"
-                            : "Select member…"
-                      }
-                      emptyMessage="No members you still owe"
+                      value={otherUserId}
+                      onChange={setOtherUserId}
+                      options={personOptions}
+                      placeholder="Choose a person"
                       leadingIcon="person"
                       className="w-full"
                     />
@@ -495,28 +437,13 @@ export default function SettlementsPage() {
                       />
                       <button
                         type="button"
-                        disabled={maxTowardPayee <= 0 || previewLoading || !hasSelectedPayee}
-                        onClick={() => setAmountStr(maxTowardPayee.toFixed(2))}
-                        className={`text-sm font-label-sm border border-outline-variant rounded-lg px-md py-sm hover:bg-surface-container-high disabled:opacity-50 ${
-                          maxTowardPayee > 0 ? "text-balance-owe" : "text-on-surface-variant"
-                        }`}
+                        disabled={!otherUserId}
+                        onClick={() => setAmountStr(maxAmount.toFixed(2))}
+                        className="text-sm font-label-sm border border-outline-variant rounded-lg px-md py-sm hover:bg-surface-container-high disabled:opacity-50 text-on-surface tabular-nums"
                       >
-                        {hasSelectedPayee ? `Use max (${maxTowardPayee.toFixed(2)})` : "Select a member first"}
+                        {otherUserId ? `Use ${maxAmount.toFixed(2)}` : "Full amount"}
                       </button>
                     </div>
-                    {previewLoading ? (
-                      <p className="text-xs text-on-surface-variant mt-xs">
-                        Loading expense breakdown…
-                      </p>
-                    ) : hasSelectedPayee ? (
-                      <p className="text-xs text-on-surface-variant mt-xs">
-                        Max toward {displayName(detail.members, payeeUserId)}:{" "}
-                        <span className={`tabular-nums font-medium ${oweAmountClass(maxTowardPayee)}`}>
-                          {maxTowardPayee.toFixed(2)}{" "}
-                          {currencyCode(detail.defaultCurrency)}
-                        </span>
-                      </p>
-                    ) : null}
                   </div>
                   <div>
                     <label className="block font-label-sm text-label-sm text-on-surface-variant mb-xs">
@@ -527,45 +454,18 @@ export default function SettlementsPage() {
                       onChange={(e) => setNote(e.target.value)}
                       maxLength={300}
                       className="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-md py-sm font-body-md text-on-surface"
-                      placeholder="e.g. Venmo, cash"
+                      placeholder="e.g. cash, InstaPay"
                     />
                   </div>
-                  {previewAllocations.length > 0 && (
-                    <div className="rounded-lg border border-outline-variant/60 bg-surface-container-low p-sm">
-                      <p className="font-label-sm text-on-surface-variant mb-xs">
-                        Will apply to {previewAllocations.length} expense(s)
-                      </p>
-                      <ul className="text-xs text-on-surface-variant space-y-xs max-h-32 overflow-y-auto tabular-nums">
-                        {previewAllocations.map((a) => {
-                          const tx = txs.find((t) => t.id === a.transactionId);
-                          return (
-                            <li key={`${a.transactionId}-${a.allocatedAmount}`}>
-                              {tx?.description?.trim() || "—"} ·{" "}
-                              <span className={`font-medium ${oweAmountClass(a.allocatedAmount)}`}>
-                                {a.allocatedAmount.toFixed(2)}{" "}
-                                {currencyCode(detail.defaultCurrency)}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </div>
-                  )}
                   {formErr && (
                     <div className="text-sm text-error font-body-md">{formErr}</div>
                   )}
                   <button
                     type="submit"
-                    disabled={
-                      formPending ||
-                      !payeeUserId ||
-                      previewLoading ||
-                      maxTowardPayee <= 0 ||
-                      payeeListboxOptions.length === 0
-                    }
+                    disabled={formPending || !otherUserId}
                     className="bg-primary text-on-primary font-label-sm py-sm px-md rounded-lg hover:bg-primary-container disabled:opacity-60"
                   >
-                    {formPending ? "Saving…" : "Record settlement"}
+                    {formPending ? "Saving…" : "Record payment"}
                   </button>
                 </>
               )}
@@ -577,7 +477,9 @@ export default function SettlementsPage() {
               <span>Settlement history</span>
               <span className="tabular-nums text-on-surface">{rows.length}</span>
             </div>
-            {rows.length === 0 ? (
+            {detail == null ? (
+              <div className="p-lg font-body-md text-on-surface-variant">{waitingText}</div>
+            ) : rows.length === 0 ? (
               <div className="p-lg font-body-md text-on-surface-variant">
                 No settlements recorded for this group.
               </div>
@@ -585,9 +487,7 @@ export default function SettlementsPage() {
               <ul className="divide-y divide-outline-variant/40 max-h-[min(70vh,720px)] overflow-y-auto">
                 {rows.map((s) => {
                   const cur = currencyValueFromApi(s.currency);
-                  const canEditNote = s.payerUserId === payerId;
-                  const canDelete =
-                    s.payerUserId === payerId || s.payeeUserId === payerId;
+                  const isMine = s.payerUserId === selfId || s.payeeUserId === selfId;
                   return (
                     <li key={s.id} className="p-lg space-y-sm">
                       <div className="flex justify-between gap-md items-start">
@@ -600,28 +500,6 @@ export default function SettlementsPage() {
                             {new Date(s.createdAt).toLocaleString()}
                             {s.note ? ` · ${s.note}` : ""}
                           </p>
-                          {s.allocations.length > 0 && (
-                            <div className="mt-xs">
-                              <p className="text-xs text-on-surface-variant">
-                                {s.allocations.length} expense allocation
-                                {s.allocations.length === 1 ? "" : "s"}
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setVisibleAllocationsBySettlement((prev) => ({
-                                    ...prev,
-                                    [s.id]: !prev[s.id],
-                                  }))
-                                }
-                                className="text-xs font-label-sm text-primary hover:underline"
-                              >
-                                {visibleAllocationsBySettlement[s.id]
-                                  ? "Hide allocations"
-                                  : "Show allocations"}
-                              </button>
-                            </div>
-                          )}
                         </div>
                         <div className={`font-financial-xl text-[20px] shrink-0 tabular-nums ${owedAmountClass(s.amount)}`}>
                           {currencyCode(cur)} {s.amount.toFixed(2)}
@@ -654,51 +532,27 @@ export default function SettlementsPage() {
                             </button>
                           </div>
                         </div>
-                      ) : (
+                      ) : isMine ? (
                         <div className="flex flex-wrap gap-sm pt-sm border-t border-outline-variant/30">
-                          {canEditNote && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingNoteId(s.id);
-                                setNoteDraft(s.note ?? "");
-                              }}
-                              className="text-xs font-label-sm text-secondary hover:underline"
-                            >
-                              Edit note
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              type="button"
-                              onClick={() => setSettlementToDelete(s)}
-                              className="text-xs font-label-sm text-error hover:underline"
-                            >
-                              Delete
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingNoteId(s.id);
+                              setNoteDraft(s.note ?? "");
+                            }}
+                            className="text-xs font-label-sm text-secondary hover:underline"
+                          >
+                            Edit note
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSettlementToDelete(s)}
+                            className="text-xs font-label-sm text-error hover:underline"
+                          >
+                            Delete
+                          </button>
                         </div>
-                      )}
-                        {visibleAllocationsBySettlement[s.id] && s.allocations.length > 0 && (
-                          <div className="mt-sm border-t border-outline-variant/30 pt-sm">
-                            <ul className="text-sm space-y-xs">
-                              {s.allocations.map((a) => {
-                                const tx = txs.find((t) => t.id === a.transactionId);
-                                return (
-                                  <li key={a.transactionId} className="flex justify-between">
-                                    <div className="text-on-surface-variant">
-                                      {tx?.description?.trim() || "—"}
-                                      {tx ? ` · ${new Date(tx.createdAt).toLocaleDateString()}` : ""}
-                                    </div>
-                                    <div className={`font-medium ${oweAmountClass(a.allocatedAmount)}`}>
-                                      {a.allocatedAmount.toFixed(2)} {currencyCode(detail?.defaultCurrency ?? 0)}
-                                    </div>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          </div>
-                        )}
+                      ) : null}
                     </li>
                   );
                 })}
@@ -710,7 +564,7 @@ export default function SettlementsPage() {
       <ConfirmDialog
         open={settlementToDelete != null}
         title="Remove this settlement?"
-        description="Balances on the linked expenses will update to reflect that this payment no longer happened."
+        description="The balances in this group change back, as if this payment never happened."
         confirmLabel="Remove settlement"
         cancelLabel="Keep it"
         danger

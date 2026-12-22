@@ -75,7 +75,7 @@ public class SettlementServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
         var dto = new CreateSettlementDto(
@@ -84,11 +84,7 @@ public class SettlementServiceTests
             userId1, // payee
             100m,
             Currency.USD,
-            "Settled lunch",
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 100m)
-            }
+            "Settled lunch"
         );
 
         // Act
@@ -99,34 +95,24 @@ public class SettlementServiceTests
         Assert.Equal(100m, result.Amount);
         Assert.Equal(userId2, result.PayerUserId);
         Assert.Equal(userId1, result.PayeeUserId);
-        Assert.Single(result.Allocations);
     }
 
     [Fact]
-    public async Task CreateSettlementAsync_OnlyPayerCanCreate()
+    public async Task CreateSettlementAsync_OnlyPayerOrPayeeCanCreate()
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
-        var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
-
-        var dto = new CreateSettlementDto(
-            groupId,
-            userId2,
-            userId1,
-            100m,
-            Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 100m)
-            }
-        );
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
+        var (userId1, userId2, groupId, _) = await SetupTestDataAsync(context);
+        var otherId = Guid.NewGuid();
+        context.GroupMembers.Add(new GroupMember { GroupId = groupId, UserId = otherId });
+        await context.SaveChangesAsync();
+        var dto = new CreateSettlementDto(groupId, userId2, userId1, 40m, Currency.USD);
 
         // Act & Assert
-        await Assert.ThrowsAsync<ValidationException>(
-            () => service.CreateSettlementAsync(userId1, dto)
-        );
+        await Assert.ThrowsAsync<ValidationException>(() => service.CreateSettlementAsync(otherId, dto));
+        Assert.Equal(userId2, (await service.CreateSettlementAsync(userId1, dto)).PayerUserId);
+        Assert.Equal(userId2, (await service.CreateSettlementAsync(userId2, dto)).PayerUserId);
     }
 
     [Fact]
@@ -134,7 +120,7 @@ public class SettlementServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
         var dto = new CreateSettlementDto(
@@ -143,11 +129,7 @@ public class SettlementServiceTests
             userId1,
             100m,
             Currency.EUR, // Group is USD
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 100m)
-            }
+            null
         );
 
         // Act & Assert
@@ -157,38 +139,11 @@ public class SettlementServiceTests
     }
 
     [Fact]
-    public async Task CreateSettlementAsync_AllocationSumNotEqualAmount_ThrowsException()
+    public async Task CreateSettlementAsync_MoreThanStillOwed_ThrowsException()
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
-        var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
-
-        var dto = new CreateSettlementDto(
-            groupId,
-            userId2,
-            userId1,
-            100m,
-            Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 60m) // Allocation sum is 60, but amount is 100
-            }
-        );
-
-        // Act & Assert
-        await Assert.ThrowsAsync<ValidationException>(
-            () => service.CreateSettlementAsync(userId2, dto)
-        );
-    }
-
-    [Fact]
-    public async Task CreateSettlementAsync_AllocationExceedsRemainingOwed_ThrowsException()
-    {
-        // Arrange
-        var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
         // Create first settlement for 60
@@ -198,11 +153,7 @@ public class SettlementServiceTests
             userId1,
             60m,
             Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 60m)
-            }
+            null
         );
         await service.CreateSettlementAsync(userId2, dto1);
 
@@ -213,11 +164,7 @@ public class SettlementServiceTests
             userId1,
             50m,
             Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 50m)
-            }
+            null
         );
 
         // Act & Assert
@@ -231,7 +178,7 @@ public class SettlementServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
         var dto1 = new CreateSettlementDto(
@@ -240,11 +187,7 @@ public class SettlementServiceTests
             userId1,
             50m,
             Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 50m)
-            }
+            null
         );
 
         var dto2 = new CreateSettlementDto(
@@ -253,11 +196,7 @@ public class SettlementServiceTests
             userId1,
             50m,
             Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 50m)
-            }
+            null
         );
 
         await service.CreateSettlementAsync(userId2, dto1);
@@ -274,7 +213,7 @@ public class SettlementServiceTests
     public async Task GetGroupSettlementsAsync_NonMember_Throws()
     {
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (_, _, groupId, _) = await SetupTestDataAsync(context);
         var outsider = Guid.NewGuid();
 
@@ -286,7 +225,7 @@ public class SettlementServiceTests
     public async Task CreateSettlementAsync_PayerAndPayeeSame_Throws()
     {
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (_, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
         var dto = new CreateSettlementDto(
@@ -295,11 +234,7 @@ public class SettlementServiceTests
             userId2,
             100m,
             Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 100m)
-            }
+            null
         );
 
         await Assert.ThrowsAsync<ValidationException>(
@@ -311,7 +246,7 @@ public class SettlementServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
         var dto = new CreateSettlementDto(
@@ -320,11 +255,7 @@ public class SettlementServiceTests
             userId1,
             100m,
             Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 100m)
-            }
+            null
         );
 
         var settlement = await service.CreateSettlementAsync(userId2, dto);
@@ -343,7 +274,7 @@ public class SettlementServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
         var dto = new CreateSettlementDto(
@@ -352,11 +283,7 @@ public class SettlementServiceTests
             userId1,
             100m,
             Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 100m)
-            }
+            null
         );
 
         var settlement = await service.CreateSettlementAsync(userId2, dto);
@@ -370,11 +297,11 @@ public class SettlementServiceTests
     }
 
     [Fact]
-    public async Task UpdateSettlementAsync_OnlyPayerCanUpdate()
+    public async Task UpdateSettlementAsync_OnlyPayerOrPayeeCanUpdate()
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
         var dto = new CreateSettlementDto(
@@ -383,11 +310,7 @@ public class SettlementServiceTests
             userId1,
             100m,
             Currency.USD,
-            "Original note",
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 100m)
-            }
+            "Original note"
         );
 
         var settlement = await service.CreateSettlementAsync(userId2, dto);
@@ -400,14 +323,18 @@ public class SettlementServiceTests
             settlement.Amount,
             settlement.Currency,
             settlement.CreatedAt,
-            "Updated note",
-            settlement.Allocations
+            "Updated note"
         );
 
         // Act & Assert
+        var otherId = Guid.NewGuid();
+        context.GroupMembers.Add(new GroupMember { GroupId = groupId, UserId = otherId });
+        await context.SaveChangesAsync();
         await Assert.ThrowsAsync<ValidationException>(
-            () => service.UpdateSettlementAsync(userId1, updateDto)
+            () => service.UpdateSettlementAsync(otherId, updateDto)
         );
+        await service.UpdateSettlementAsync(userId1, updateDto);
+        Assert.Equal("Updated note", (await context.Settlements.SingleAsync()).note);
     }
 
     [Fact]
@@ -415,7 +342,7 @@ public class SettlementServiceTests
     {
         // Arrange
         var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
+        var service = new SettlementService(new FakeSettlementRepository(context), new FakeGroupLedger(context));
         var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
 
         var dto = new CreateSettlementDto(
@@ -424,11 +351,7 @@ public class SettlementServiceTests
             userId1,
             100m,
             Currency.USD,
-            "Original note",
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 100m)
-            }
+            "Original note"
         );
 
         var settlement = await service.CreateSettlementAsync(userId2, dto);
@@ -441,8 +364,7 @@ public class SettlementServiceTests
             settlement.Amount,
             settlement.Currency,
             settlement.CreatedAt,
-            "Updated note",
-            settlement.Allocations
+            "Updated note"
         );
 
         // Act
@@ -454,93 +376,4 @@ public class SettlementServiceTests
         Assert.Equal("Updated note", updated.note);
     }
 
-    [Fact]
-    public async Task CreateSettlementAsync_MultipleAllocations_SavesAllAllocations()
-    {
-        // Arrange
-        var context = GetTestDbContext();
-        var service = new SettlementService(new FakeSettlementRepository(context));
-        var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
-
-        // Create another transaction
-        var transaction2 = new Transaction
-        {
-            Id = Guid.NewGuid(),
-            GroupId = groupId,
-            PaidByUserId = userId1,
-            TotalAmount = 50m,
-            Currency = Currency.USD,
-            Category = TransactionCategory.Transport,
-            Description = "Uber",
-            CreatedAt = DateTime.UtcNow
-        };
-        var member = new TransactionMember
-        {
-            TransactionId = transaction2.Id,
-            UserId = userId2,
-            AmountOwed = 50m
-        };
-        transaction2.TransactionMembers.Add(member);
-        context.Transactions.Add(transaction2);
-        await context.SaveChangesAsync();
-
-        // Create settlement with multiple allocations
-        var dto = new CreateSettlementDto(
-            groupId,
-            userId2,
-            userId1,
-            150m,
-            Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 100m),
-                new(transaction2.Id, userId2, 50m)
-            }
-        );
-
-        // Act
-        var result = await service.CreateSettlementAsync(userId2, dto);
-
-        // Assert
-        Assert.Equal(2, result.Allocations.Count);
-        Assert.Equal(100m, result.Allocations[0].AllocatedAmount);
-        Assert.Equal(50m, result.Allocations[1].AllocatedAmount);
-    }
-
-    [Fact]
-    public async Task CreateSettlement_WithPaymentTracking()
-    {
-        // Arrange
-        var context = GetTestDbContext();
-        var transactionService = new TransactionService(new FakeTransactionRepository(context));
-        var settlementService = new SettlementService(new FakeSettlementRepository(context));
-        var (userId1, userId2, groupId, transactionId) = await SetupTestDataAsync(context);
-
-        // Create settlement
-        var dto = new CreateSettlementDto(
-            groupId,
-            userId2,
-            userId1,
-            60m,
-            Currency.USD,
-            null,
-            new List<SettlementAllocationDto>
-            {
-                new(transactionId, userId2, 60m)
-            }
-        );
-
-        await settlementService.CreateSettlementAsync(userId2, dto);
-
-        // Act - get transaction details with balances
-        var result = await transactionService.GetTransactionWithBalancesAsync(userId1, transactionId);
-
-        // Assert
-        Assert.Single(result.Members);
-        Assert.Equal(100m, result.Members[0].TotalOwed);
-        Assert.Equal(60m, result.Members[0].SettledAmount);
-        Assert.Equal(40m, result.Members[0].RemainingOwed);
-    }
 }
-
