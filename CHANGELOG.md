@@ -1,3 +1,14 @@
+## [1.3.0](https://github.com/SWE-Project-Final-Team/Cayeshni/compare/v1.2.2...v1.3.0) (2026-12-22)
+
+### Features
+
+* sign out of all devices ([243a408](https://github.com/SWE-Project-Final-Team/Cayeshni/commit/243a408682b5b131765f872c9398d36d3192205d))
+
+### Bug Fixes
+
+* keep people signed in after a reload or in a new tab ([adb2bc1](https://github.com/SWE-Project-Final-Team/Cayeshni/commit/adb2bc11182df1268c1a94fc4b35e235b6fa38c8))
+* make profile photos smaller before the upload ([17771f7](https://github.com/SWE-Project-Final-Team/Cayeshni/commit/17771f7facea88379abfd1ba7399b7cd29adc23f))
+
 ## [1.2.2](https://github.com/SWE-Project-Final-Team/Cayeshni/compare/v1.2.1...v1.2.2) (2026-12-22)
 
 ### Bug Fixes
