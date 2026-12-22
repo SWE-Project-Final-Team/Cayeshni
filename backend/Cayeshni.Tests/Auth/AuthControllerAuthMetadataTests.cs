@@ -8,13 +8,13 @@ namespace Cayeshni.Tests.Auth;
 public class AuthControllerAuthMetadataTests
 {
     [Fact]
-    public void Logout_Action_HasAuthorizeAttribute()
+    public void Logout_Action_WorksWithoutAnAccessToken()
     {
         var method = typeof(Cayeshni.API.Controllers.AuthController)
             .GetMethod(nameof(Cayeshni.API.Controllers.AuthController.Logout), BindingFlags.Instance | BindingFlags.Public);
 
         Assert.NotNull(method);
-        Assert.Contains(method!.GetCustomAttributes(inherit: true), a => a is AuthorizeAttribute);
+        Assert.Contains(method!.GetCustomAttributes(inherit: true), a => a is AllowAnonymousAttribute);
     }
 
     [Fact]

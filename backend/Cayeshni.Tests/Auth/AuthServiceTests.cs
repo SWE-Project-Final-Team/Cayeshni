@@ -30,8 +30,9 @@ public class AuthServiceTests
             return Task.FromResult(new TokenPairDto("at", "new_rt"));
         }
 
-        public Task LogoutAsync() => Task.CompletedTask;
-        public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto) => Task.CompletedTask;
+        public Task LogoutAllAsync(Guid userId) => Task.CompletedTask;
+        public Task LogoutAsync(string refreshToken) => Task.CompletedTask;
+        public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto, string? refreshToken) => Task.CompletedTask;
         public Task ForgotPasswordAsync(string email) => Task.CompletedTask;
         public Task ResetPasswordAsync(ResetPasswordDto dto) => Task.CompletedTask;
         public Task ConfirmEmailAsync(ConfirmEmailDto dto) => Task.CompletedTask;
@@ -134,8 +135,9 @@ public class AuthServiceTests
         public Task<TokenPairDto> RegisterAsync(RegisterDto dto) => throw new NotImplementedException();
         public Task<TokenPairDto> LoginAsync(LoginDto dto) => throw new NotImplementedException();
         public Task<TokenPairDto> RefreshTokenAsync(string refreshToken) => throw new Cayeshni.Application.Common.Exceptions.UnauthorizedException();
-        public Task LogoutAsync() => Task.CompletedTask;
-        public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto) => Task.CompletedTask;
+        public Task LogoutAllAsync(Guid userId) => Task.CompletedTask;
+        public Task LogoutAsync(string refreshToken) => Task.CompletedTask;
+        public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto, string? refreshToken) => Task.CompletedTask;
         public Task ForgotPasswordAsync(string email) => Task.CompletedTask;
         public Task ResetPasswordAsync(ResetPasswordDto dto) => Task.CompletedTask;
         public Task ConfirmEmailAsync(ConfirmEmailDto dto) => Task.CompletedTask;
@@ -147,8 +149,9 @@ public class AuthServiceTests
         public Task<TokenPairDto> RegisterAsync(RegisterDto dto) => throw new NotImplementedException();
         public Task<TokenPairDto> LoginAsync(LoginDto dto) => throw new UnauthorizedException();
         public Task<TokenPairDto> RefreshTokenAsync(string refreshToken) => throw new NotImplementedException();
-        public Task LogoutAsync() => Task.CompletedTask;
-        public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto) => Task.CompletedTask;
+        public Task LogoutAllAsync(Guid userId) => Task.CompletedTask;
+        public Task LogoutAsync(string refreshToken) => Task.CompletedTask;
+        public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto, string? refreshToken) => Task.CompletedTask;
         public Task ForgotPasswordAsync(string email) => Task.CompletedTask;
         public Task ResetPasswordAsync(ResetPasswordDto dto) => Task.CompletedTask;
         public Task ConfirmEmailAsync(ConfirmEmailDto dto) => Task.CompletedTask;
@@ -160,8 +163,9 @@ public class AuthServiceTests
         public Task<TokenPairDto> RegisterAsync(RegisterDto dto) => throw new UnauthorizedException();
         public Task<TokenPairDto> LoginAsync(LoginDto dto) => throw new NotImplementedException();
         public Task<TokenPairDto> RefreshTokenAsync(string refreshToken) => throw new NotImplementedException();
-        public Task LogoutAsync() => Task.CompletedTask;
-        public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto) => Task.CompletedTask;
+        public Task LogoutAllAsync(Guid userId) => Task.CompletedTask;
+        public Task LogoutAsync(string refreshToken) => Task.CompletedTask;
+        public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto, string? refreshToken) => Task.CompletedTask;
         public Task ForgotPasswordAsync(string email) => Task.CompletedTask;
         public Task ResetPasswordAsync(ResetPasswordDto dto) => Task.CompletedTask;
         public Task ConfirmEmailAsync(ConfirmEmailDto dto) => Task.CompletedTask;

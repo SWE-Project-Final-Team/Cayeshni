@@ -34,9 +34,21 @@ public class AppRulesTests
         Assert.Equal(
         [
             "/", "/health", "/health/ready",
-            "Auth.ConfirmEmail", "Auth.ForgotPassword", "Auth.Login", "Auth.Refresh",
+            "Auth.ConfirmEmail", "Auth.ForgotPassword", "Auth.Login", "Auth.Logout", "Auth.Refresh",
             "Auth.Register", "Auth.ResendConfirmation", "Auth.ResetPassword"
         ], open);
+    }
+
+    [Fact]
+    public async Task Answers_AreNeverStoredOnTheWay()
+    {
+        var person = await _api.NewPersonAsync();
+
+        foreach (var path in new[] { "/api/users/me", "/api/groups/" + Guid.NewGuid() })
+        {
+            using var response = await person.Http.GetAsync(path);
+            Assert.True(response.Headers.CacheControl?.NoStore, path);
+        }
     }
 
     [Fact]

@@ -30,6 +30,17 @@ app.UseUploads(); // Serve static files from uploads directory
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
+// Answers are personal, so nothing between the API and the browser may keep a copy.
+app.Use((context, next) =>
+{
+	context.Response.OnStarting(() =>
+	{
+		context.Response.Headers.CacheControl = "no-store";
+		return Task.CompletedTask;
+	});
+	return next(context);
+});
+
 if (app.Environment.IsDevelopment())
 {
 	app.MapOpenApi(); // generates openapi.json

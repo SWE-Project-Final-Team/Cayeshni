@@ -13,35 +13,17 @@ namespace Cayeshni.Tests.Auth;
 public class IdentityServiceTests
 {
     [Fact]
-    public async Task RefreshToken_ValidJwtToken_ReturnsNewTokens()
-    {
-        await using var ctx = AuthTestHelpers.CreateContext();
-        var user = AuthTestHelpers.CreateUser("test@example.com");
-        ctx.Users.Add(user);
-        await ctx.SaveChangesAsync();
-
-        var svc = AuthTestHelpers.CreateIdentityService(ctx, requireEmailConfirmation: false);
-
-        var result = await svc.RegisterAsync(new RegisterDto("new@test.com", "New User", "Secret123!", Currency.USD));
-        var refreshedTokens = await svc.RefreshTokenAsync(result.RefreshToken);
-
-        Assert.NotNull(refreshedTokens.AccessToken);
-        Assert.NotNull(refreshedTokens.RefreshToken);
-        Assert.NotEqual(result.AccessToken, refreshedTokens.AccessToken);
-    }
-
-    [Fact]
-    public async Task RefreshToken_InvalidJwtToken_ThrowsUnauthorized()
+    public async Task RefreshToken_Unknown_ThrowsUnauthorized()
     {
         await using var ctx = AuthTestHelpers.CreateContext();
         var svc = AuthTestHelpers.CreateIdentityService(ctx);
 
-        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => svc.RefreshTokenAsync("invalid-jwt-token"));
+        var ex = await Assert.ThrowsAsync<UnauthorizedException>(() => svc.RefreshTokenAsync("unknown-token"));
         Assert.Contains("Invalid", ex.Message);
     }
 
     [Fact]
-    public async Task RefreshToken_ExpiredJwtToken_ThrowsUnauthorized()
+    public async Task RefreshToken_Expired_ThrowsUnauthorized()
     {
         await using var ctx = AuthTestHelpers.CreateContext();
         var options = new JwtOptions

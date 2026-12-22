@@ -13,22 +13,21 @@ import {
   apiJson,
   ApiError,
   isDefaultProfilePicture,
-  readBodyAsJsonOrText,
   setAccessTokenRefreshHandler,
   setSessionInvalidationHandler,
 } from "@/lib/api/client";
-import { API_BASE } from "@/lib/api/config";
 import { clearPostAuthRedirect } from "@/lib/auth/post-auth-redirect";
+import {
+  renewSession,
+  ServerUnavailableError,
+  type AuthResponse,
+} from "@/lib/auth/renew-session";
 import { currencyValueFromApi } from "@/lib/currency";
 import { parseEmailConfirmed } from "@/lib/jwt";
 
-const ACCESS_KEY = "cayeshni_access_token";
 const ACCOUNT_EMAIL_KEY = "cayeshni_account_email";
-
-type AuthResponse = {
-  accessToken: string;
-  emailConfirmed: boolean;
-};
+/** Set until the server confirms a sign-out, so a lost request can't bring the session back. */
+const SIGNING_OUT_KEY = "cayeshni_signing_out";
 
 export type UserProfile = {
   id: string;
@@ -46,6 +45,9 @@ type AuthContextValue = {
   accountEmail: string | null;
   profile: UserProfile | null;
   bootstrapping: boolean;
+  /** The server did not answer at startup, so we don't know yet if the person is signed in. */
+  serverUnavailable: boolean;
+  retryStart: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (input: {
     email: string;
@@ -54,6 +56,8 @@ type AuthContextValue = {
     preferredCurrency: number;
   }) => Promise<void>;
   logout: () => Promise<void>;
+  /** Throws when the server can't be reached, because then the other devices are still signed in. */
+  logoutAll: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
   loadProfile: () => Promise<void>;
   apiErrorMessage: (e: unknown) => string;
@@ -61,16 +65,10 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-async function postAuth(path: string): Promise<AuthResponse> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    credentials: "include",
-  });
-  const body = await readBodyAsJsonOrText(res);
-  if (!res.ok) {
-    throw new ApiError("Auth failed", res.status, body);
-  }
-  return body as AuthResponse;
+async function signOutOnServer(): Promise<void> {
+  localStorage.setItem(SIGNING_OUT_KEY, "1");
+  await apiJson("/api/auth/logout", { method: "POST" });
+  localStorage.removeItem(SIGNING_OUT_KEY);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -79,6 +77,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [accountEmail, setAccountEmail] = useState<string | null>(null);
   const [bootstrapping, setBootstrapping] = useState(true);
+  const [serverUnavailable, setServerUnavailable] = useState(false);
+  const [startAttempt, setStartAttempt] = useState(0);
 
   const persistAccountEmail = useCallback((email: string | null) => {
     if (email) {
@@ -97,7 +97,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const applyToken = useCallback((token: string, confirmed?: boolean) => {
-    sessionStorage.setItem(ACCESS_KEY, token);
     setAccessToken(token);
     setEmailConfirmed(
       confirmed !== undefined ? confirmed : parseEmailConfirmed(token)
@@ -105,7 +104,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearToken = useCallback(() => {
-    sessionStorage.removeItem(ACCESS_KEY);
     sessionStorage.removeItem(ACCOUNT_EMAIL_KEY);
     clearPostAuthRedirect();
     setAccessToken(null);
@@ -114,20 +112,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAccountEmail(null);
   }, []);
 
-  const refreshSession = useCallback(async (): Promise<string | null> => {
-    try {
-      const data = await postAuth("/api/auth/refresh");
-      applyToken(data.accessToken, data.emailConfirmed);
-      return data.accessToken;
-    } catch {
-      return null;
-    }
+  const renew = useCallback(async (): Promise<string | null> => {
+    const data = await renewSession();
+    if (!data) return null;
+    applyToken(data.accessToken, data.emailConfirmed);
+    return data.accessToken;
   }, [applyToken]);
 
+  const refreshSession = useCallback(() => renew().catch(() => null), [renew]);
+
   useEffect(() => {
-    setAccessTokenRefreshHandler(refreshSession);
+    setAccessTokenRefreshHandler(renew);
     return () => setAccessTokenRefreshHandler(null);
-  }, [refreshSession]);
+  }, [renew]);
 
   // Global client-side error handlers to prevent unhandled exceptions from
   // bubbling to the Next router and showing the "This page couldn’t load" UI.
@@ -163,14 +160,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const ok = await refreshSession();
-        if (!cancelled && !ok) {
-          const stored = sessionStorage.getItem(ACCESS_KEY);
-          if (stored) {
-            setAccessToken(stored);
-            setEmailConfirmed(parseEmailConfirmed(stored));
-          }
-        }
+        if (localStorage.getItem(SIGNING_OUT_KEY)) await signOutOnServer();
+        else await renew();
+      } catch {
+        if (!cancelled) setServerUnavailable(true);
       } finally {
         if (!cancelled) setBootstrapping(false);
       }
@@ -178,7 +171,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [refreshSession]);
+  }, [renew, startAttempt]);
+
+  const retryStart = useCallback(() => {
+    setServerUnavailable(false);
+    setBootstrapping(true);
+    setStartAttempt((n) => n + 1);
+  }, []);
 
   const loadProfile = useCallback(async () => {
     if (!accessToken) return;
@@ -216,6 +215,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         json: { email, password },
       });
+      localStorage.removeItem(SIGNING_OUT_KEY);
       applyToken(data.accessToken, data.emailConfirmed);
       persistAccountEmail(email);
     },
@@ -233,6 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         method: "POST",
         json: input,
       });
+      localStorage.removeItem(SIGNING_OUT_KEY);
       applyToken(data.accessToken, data.emailConfirmed);
       persistAccountEmail(input.email);
     },
@@ -240,21 +241,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    if (accessToken) {
-      try {
-        await apiJson("/api/auth/logout", {
-          method: "POST",
-          accessToken,
-        });
-      } catch {
-        /* ignore */
-      }
+    clearToken();
+    try {
+      await signOutOnServer();
+    } catch {
+      /* tried again at the next start */
     }
+  }, [clearToken]);
+
+  const logoutAll = useCallback(async () => {
+    await apiJson("/api/auth/logout-all", { method: "POST", accessToken });
     clearToken();
   }, [accessToken, clearToken]);
 
   const apiErrorMessage = useCallback((e: unknown) => {
     if (e instanceof ApiError) {
+      if (e.status >= 500) return new ServerUnavailableError().message;
       const b = e.body as { error?: string; message?: string } | string;
       if (typeof b === "string") return b;
       if (b && typeof b === "object") {
@@ -274,9 +276,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       accountEmail,
       profile,
       bootstrapping,
+      serverUnavailable,
+      retryStart,
       login,
       register,
       logout,
+      logoutAll,
       refreshSession,
       loadProfile,
       apiErrorMessage,
@@ -287,9 +292,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       accountEmail,
       profile,
       bootstrapping,
+      serverUnavailable,
+      retryStart,
       login,
       register,
       logout,
+      logoutAll,
       refreshSession,
       loadProfile,
       apiErrorMessage,

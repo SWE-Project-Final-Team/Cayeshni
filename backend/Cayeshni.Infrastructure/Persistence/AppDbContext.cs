@@ -19,6 +19,7 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
     public DbSet<Settlement> Settlements => Set<Settlement>();
     public DbSet<SettlementAllocation> SettlementAllocations => Set<SettlementAllocation>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

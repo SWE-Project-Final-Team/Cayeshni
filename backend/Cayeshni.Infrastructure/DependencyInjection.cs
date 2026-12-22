@@ -72,6 +72,7 @@ public static class DependencyInjection
         // Authentication services
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<IJwtService, JwtService>();
+        services.AddScoped<SessionService>();
     
         // Email service (using Brevo)
         var brevoOptions = configuration

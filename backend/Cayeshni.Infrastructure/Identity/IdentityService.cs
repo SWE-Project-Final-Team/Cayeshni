@@ -16,15 +16,17 @@ public class IdentityService : IIdentityService
 
     private readonly UserManager<AppUser> _userManager;
     private readonly IJwtService _jwtService;
+    private readonly SessionService _sessionService;
     private readonly IEmailService _emailService;
     private readonly ILogger<IdentityService> _logger;
     private readonly string _frontendUrl;
     private readonly bool _requireEmailConfirmation;
 
-    public IdentityService(UserManager<AppUser> userManager, IJwtService jwtService, IEmailService emailService, ILogger<IdentityService> logger, IConfiguration configuration)
+    public IdentityService(UserManager<AppUser> userManager, IJwtService jwtService, SessionService sessionService, IEmailService emailService, ILogger<IdentityService> logger, IConfiguration configuration)
     {
         _userManager = userManager;
         _jwtService = jwtService;
+        _sessionService = sessionService;
         _emailService = emailService;
         _logger = logger;
         _frontendUrl  = configuration["App:FrontendUrl"] ?? "http://localhost:3000";
@@ -88,26 +90,18 @@ public class IdentityService : IIdentityService
 
     public async Task<TokenPairDto> RefreshTokenAsync(string refreshToken)
     {
-        var userId = _jwtService.ValidateRefreshToken(refreshToken)
+        var appUser = await _sessionService.RenewAsync(refreshToken)
             ?? throw new UnauthorizedException("Invalid refresh token.");
 
-        var appUser = await _userManager.FindByIdAsync(userId.ToString())
-            ?? throw new UnauthorizedException("Invalid refresh token.");
-
-        return await IssueTokensAsync(appUser);
+        return CreateTokenPair(appUser, refreshToken);
     }
 
-    public Task LogoutAsync()
-    {
-        // Since we're using stateless JWTs, there's no server-side session to clear.
-        // To "logout", the client should simply discard the tokens (by deleting cookie).
-        // cookie deleletion handled in the controller
-        // Future improvement: Implement token blacklisting to invalidate tokens on logout.
-        return Task.CompletedTask;
-    }
+    public Task LogoutAsync(string refreshToken) => _sessionService.EndAsync(refreshToken);
+
+    public Task LogoutAllAsync(Guid userId) => _sessionService.EndAllAsync(userId);
 
     // Identity operations
-    public async Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto)
+    public async Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto, string? refreshToken)
     {
         var user = await _userManager.FindByIdAsync(userId.ToString())
             ?? throw new NotFoundException(nameof(AppUser), userId);
@@ -116,6 +110,10 @@ public class IdentityService : IIdentityService
 
         if (!result.Succeeded)
             throw new ValidationException(string.Join(", ", result.Errors.Select(e => e.Description)));
+
+        // The new password has ended every session, so keep the one in use
+        if (refreshToken is not null)
+            await _sessionService.KeepAsync(user, refreshToken);
     }
 
     public async Task ForgotPasswordAsync(string email)
@@ -195,16 +193,11 @@ public class IdentityService : IIdentityService
         await SendConfirmationEmailAsync(user);
     }
 
-    private Task<TokenPairDto> IssueTokensAsync(AppUser user)
-    {
-        var accessToken = _jwtService.GenerateAccessToken(user.Id, user.EmailConfirmed);
-        var refreshToken = _jwtService.GenerateRefreshToken(user.Id);
+    private async Task<TokenPairDto> IssueTokensAsync(AppUser user) =>
+        CreateTokenPair(user, await _sessionService.StartAsync(user));
 
-        return Task.FromResult(new TokenPairDto(
-            AccessToken: accessToken,
-            RefreshToken: refreshToken
-        ));
-    }
+    private TokenPairDto CreateTokenPair(AppUser user, string refreshToken) =>
+        new(_jwtService.GenerateAccessToken(user.Id, user.EmailConfirmed), refreshToken);
 
     private async Task SendConfirmationEmailAsync(AppUser user)
     {

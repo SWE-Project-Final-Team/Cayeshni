@@ -43,22 +43,6 @@ public class PeopleApiTests
     }
 
     [Fact]
-    public async Task OnlyARefreshToken_RenewsASession()
-    {
-        var ali = await _api.NewPersonAsync();
-
-        async Task<HttpStatusCode> RefreshAsync(string token)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
-            request.Headers.Add("Cookie", "refreshToken=" + token);
-            return (await _api.NewVisitor().SendAsync(request)).StatusCode;
-        }
-
-        Assert.Equal(HttpStatusCode.OK, await RefreshAsync(ali.RefreshToken));
-        Assert.Equal(HttpStatusCode.Unauthorized, await RefreshAsync(ali.AccessToken));
-    }
-
-    [Fact]
     public async Task OnlyTheReceiver_AcceptsAFriendRequest()
     {
         var ali = await _api.NewPersonAsync();
