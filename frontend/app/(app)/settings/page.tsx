@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { apiJson } from "@/lib/api/client";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ListboxSelect } from "@/components/listbox-select";
 import { CURRENCY_OPTIONS } from "@/lib/currency";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -13,6 +14,7 @@ export default function SettingsPage() {
     loadProfile,
     apiErrorMessage,
     logout,
+    logoutAll,
   } = useAuth();
   const [name, setName] = useState(profile?.name ?? "");
   const [currency, setCurrency] = useState(profile?.preferredCurrency ?? 0);
@@ -23,6 +25,7 @@ export default function SettingsPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   const currencyOptions = useMemo(
     () =>
@@ -75,11 +78,25 @@ export default function SettingsPage() {
       });
       setCurrentPw("");
       setNewPw("");
-      setMsg("Password updated.");
+      setMsg("Password updated. Your other devices are being signed out.");
     } catch (e) {
       setErr(apiErrorMessage(e));
     } finally {
       setPending(false);
+    }
+  }
+
+  async function signOutEverywhere() {
+    setErr(null);
+    setMsg(null);
+    setPending(true);
+    try {
+      await logoutAll();
+    } catch (e) {
+      setErr(apiErrorMessage(e));
+    } finally {
+      setPending(false);
+      setConfirmSignOut(false);
     }
   }
 
@@ -210,13 +227,33 @@ export default function SettingsPage() {
         </button>
       </form>
 
-      <button
-        type="button"
-        onClick={() => void logout()}
-        className="text-error font-label-sm hover:underline"
-      >
-        Sign out everywhere on this device
-      </button>
+      <div className="flex flex-wrap gap-lg">
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className="min-h-11 text-error font-label-sm hover:underline"
+        >
+          Sign out
+        </button>
+        <button
+          type="button"
+          onClick={() => setConfirmSignOut(true)}
+          className="min-h-11 text-error font-label-sm hover:underline"
+        >
+          Sign out of all devices
+        </button>
+      </div>
+
+      <ConfirmDialog
+        open={confirmSignOut}
+        title="Sign out of all devices?"
+        description="You will be signed out here now, and on your other devices within about 15 minutes."
+        confirmLabel="Sign out of all devices"
+        danger
+        pending={pending}
+        onConfirm={() => void signOutEverywhere()}
+        onClose={() => setConfirmSignOut(false)}
+      />
     </div>
   );
 }

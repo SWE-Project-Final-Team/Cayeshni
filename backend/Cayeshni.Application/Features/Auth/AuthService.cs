@@ -34,10 +34,12 @@ public class AuthService
     
     public Task<TokenPairDto> RefreshTokenAsync(string refreshToken) => _identity.RefreshTokenAsync(refreshToken);
 
-    public Task LogoutAsync() => _identity.LogoutAsync();
+    public Task LogoutAsync(string refreshToken) => _identity.LogoutAsync(refreshToken);
 
-    public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto) =>
-        _identity.ChangePasswordAsync(userId, dto);
+    public Task LogoutAllAsync(Guid userId) => _identity.LogoutAllAsync(userId);
+
+    public Task ChangePasswordAsync(Guid userId, ChangePasswordDto dto, string? refreshToken) =>
+        _identity.ChangePasswordAsync(userId, dto, refreshToken);
 
     public Task ForgotPasswordAsync(string email) =>
         _identity.ForgotPasswordAsync(email);

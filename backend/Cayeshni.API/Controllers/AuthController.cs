@@ -55,8 +55,20 @@ public class AuthController : ControllerBase
 
     [AllowAnonymous] // also works after the access token has ended
     [HttpPost("logout")]
-    public IActionResult Logout()
+    public async Task<IActionResult> Logout()
     {
+        if (_cookieService.GetRefreshToken(Request) is { } refreshToken)
+            await _authService.LogoutAsync(refreshToken);
+
+        _cookieService.ClearRefreshToken(Response);
+        return NoContent();
+    }
+
+    [Authorize]
+    [HttpPost("logout-all")]
+    public async Task<IActionResult> LogoutAll()
+    {
+        await _authService.LogoutAllAsync(User.GetUserId());
         _cookieService.ClearRefreshToken(Response);
         return NoContent();
     }
@@ -67,7 +79,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> ChangePassword(ChangePasswordDto dto)
     {
         var userId = User.GetUserId();
-        await _authService.ChangePasswordAsync(userId, dto);
+        await _authService.ChangePasswordAsync(userId, dto, _cookieService.GetRefreshToken(Request));
         return NoContent();
     }
 

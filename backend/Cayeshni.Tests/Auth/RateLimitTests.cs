@@ -158,7 +158,7 @@ public class RateLimitTests
             .Where(m => m.GetCustomAttribute<EnableRateLimitingAttribute>() is null)
             .Select(m => m.Name);
 
-        // Refresh needs a signed cookie and Logout only removes one, so there is nothing to guess.
+        // Refresh needs a long random cookie and Logout only removes one, so there is nothing to guess.
         Assert.Equal(["Refresh", "Logout"], missing);
     }
 }

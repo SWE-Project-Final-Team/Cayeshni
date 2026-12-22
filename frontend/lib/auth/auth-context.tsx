@@ -17,7 +17,11 @@ import {
   setSessionInvalidationHandler,
 } from "@/lib/api/client";
 import { clearPostAuthRedirect } from "@/lib/auth/post-auth-redirect";
-import { renewSession, type AuthResponse } from "@/lib/auth/renew-session";
+import {
+  renewSession,
+  ServerUnavailableError,
+  type AuthResponse,
+} from "@/lib/auth/renew-session";
 import { currencyValueFromApi } from "@/lib/currency";
 import { parseEmailConfirmed } from "@/lib/jwt";
 
@@ -52,6 +56,8 @@ type AuthContextValue = {
     preferredCurrency: number;
   }) => Promise<void>;
   logout: () => Promise<void>;
+  /** Throws when the server can't be reached, because then the other devices are still signed in. */
+  logoutAll: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
   loadProfile: () => Promise<void>;
   apiErrorMessage: (e: unknown) => string;
@@ -243,8 +249,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [clearToken]);
 
+  const logoutAll = useCallback(async () => {
+    await apiJson("/api/auth/logout-all", { method: "POST", accessToken });
+    clearToken();
+  }, [accessToken, clearToken]);
+
   const apiErrorMessage = useCallback((e: unknown) => {
     if (e instanceof ApiError) {
+      if (e.status >= 500) return new ServerUnavailableError().message;
       const b = e.body as { error?: string; message?: string } | string;
       if (typeof b === "string") return b;
       if (b && typeof b === "object") {
@@ -269,6 +281,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      logoutAll,
       refreshSession,
       loadProfile,
       apiErrorMessage,
@@ -284,6 +297,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      logoutAll,
       refreshSession,
       loadProfile,
       apiErrorMessage,

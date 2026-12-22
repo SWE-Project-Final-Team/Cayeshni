@@ -131,6 +131,7 @@ public static class AuthTestHelpers
         return new IdentityService(
             CreateUserManager(ctx),
             new JwtService(options),
+            new SessionService(ctx, options),
             emailService ?? new RecordingEmailService(),
             new Logger<IdentityService>(new LoggerFactory()),
             configuration);
